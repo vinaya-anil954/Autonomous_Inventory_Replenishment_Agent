@@ -1,0 +1,46 @@
+# =============================================================
+# AIRA Backend — Python Dependencies
+# Install with: pip install -r requirements.txt
+# =============================================================
+
+# --- Core framework (everyone) ---
+fastapi==0.115.0
+uvicorn[standard]==0.32.0
+pydantic==2.9.2
+pydantic-settings==2.6.0
+python-dotenv==1.0.1
+
+# --- Database / ORM (everyone) ---
+sqlalchemy==2.0.35
+alembic==1.13.3
+psycopg2-binary==2.9.9
+
+# --- Auth / Security (Member 1, used by everyone via RBAC dependency) ---
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+python-multipart==0.0.12
+
+# --- Scheduled jobs (Member 3: nightly safe-stock recalc, Member 4: agent auto-run) ---
+apscheduler==3.10.4
+
+# --- AI Agent (Member 4) ---
+langchain==0.3.7
+langchain-community==0.3.5
+langchain-google-genai==2.0.4
+
+# --- RAG / Vector store (Member 5) — pgvector, same PostgreSQL instance, no separate DB tech ---
+pgvector==0.3.6
+pypdf==5.0.1
+python-docx==1.1.2
+
+# --- LLM client (Members 4 + 5) — Gemini ---
+google-generativeai==0.8.3
+
+# --- Testing (everyone) ---
+pytest==8.3.3
+pytest-asyncio==0.24.0
+httpx==0.27.2
+
+# --- Dev tooling (optional, but recommended for consistency) ---
+black==24.10.0
+ruff==0.7.2
