@@ -1,0 +1,61 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# --- Virtual environments ---
+.venv/
+venv/
+env/
+ENV/
+
+# --- Environment variables / secrets ---
+.env
+.env.*
+!.env.example
+
+# --- FastAPI / Uvicorn ---
+*.log
+
+# --- Alembic ---
+# Keep migration scripts, ignore local sqlite test DBs if used
+*.sqlite3
+*.db
+
+# --- Testing / coverage ---
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.mypy_cache/
+.ruff_cache/
+
+# --- Jupyter (if anyone uses notebooks for exploration) ---
+.ipynb_checkpoints/
+
+# --- Editors / IDEs ---
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# --- OS files ---
+.DS_Store
+Thumbs.db
+
+# --- Streamlit (frontend) ---
+frontend/.streamlit/secrets.toml
+.streamlit/secrets.toml
+
+# --- Node (in case any frontend tooling gets added later) ---
+node_modules/
+
+# --- Misc local artifacts ---
+*.bak
+*.tmp
