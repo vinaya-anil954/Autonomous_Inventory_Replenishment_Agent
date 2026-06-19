@@ -1,5 +1,5 @@
 from uuid import UUID, uuid4
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import JSON, String, DateTime, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
@@ -37,7 +37,7 @@ class ChatbotMessage(Base, TimestampMixin):
     )
 
     created_at: Mapped[datetime] = mapped_column(
-        DateTime,
-        default=datetime.utcnow,
+        DateTime(timezone=True),
+        default=lambda:datetime.now(timezone.utc),
         nullable=False
     )
