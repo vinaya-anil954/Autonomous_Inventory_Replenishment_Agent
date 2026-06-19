@@ -47,7 +47,7 @@ class PolicyDocument(Base, TimestampMixin):
     )
 
     uploaded_by: Mapped[UUID] = mapped_column(
-        ForeignKey("users.user_id"),
+        ForeignKey("user.user_id"),
         nullable=False
     )
 
