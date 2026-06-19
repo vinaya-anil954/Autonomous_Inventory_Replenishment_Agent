@@ -50,7 +50,7 @@ class AuditLog(Base):
 
     changed_by: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("users.user_id"),
+        ForeignKey("user.user_id"),
         nullable=False
     )
 

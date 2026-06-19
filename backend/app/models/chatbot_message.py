@@ -17,7 +17,7 @@ class ChatbotMessage(Base, TimestampMixin):
     )
 
     user_id: Mapped[UUID] = mapped_column(
-        ForeignKey("users.user_id"),
+        ForeignKey("user.user_id"),
         nullable=False
     )
 
