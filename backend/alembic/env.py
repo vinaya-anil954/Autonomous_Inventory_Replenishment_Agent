@@ -26,7 +26,10 @@ if config.config_file_name is not None:
 from app.models.base import Base
 
 from app.models.user import User                                        # Member 1
-from app.models.supplier import Supplier                                # Member 1
+from app.models.supplier import Supplier  
+from app.models.product import Product    
+from app.models.sku_master import SKUMaster
+from app.models.inventory import Inventory                             # Member 1
 '''                              
 from app.models.product import Product                                  # Member 2
 from app.models.sku_master import SKUMaster                             # Member 2
