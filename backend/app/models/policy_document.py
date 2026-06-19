@@ -9,7 +9,7 @@ from app.models.base import Base, TimestampMixin
 
 class PolicyDocument(Base, TimestampMixin):
 
-    __tablename__ = "policy_documents"
+    __tablename__ = "policy_document"
 
     policy_id: Mapped[UUID] = mapped_column(
         primary_key=True,

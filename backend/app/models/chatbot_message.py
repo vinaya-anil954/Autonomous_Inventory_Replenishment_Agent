@@ -9,7 +9,7 @@ from app.models.base import Base, TimestampMixin
 
 class ChatbotMessage(Base, TimestampMixin):
 
-    __tablename__ = "chatbot_messages"
+    __tablename__ = "chatbot_message"
 
     conversation_id: Mapped[UUID] = mapped_column(
         primary_key=True,
