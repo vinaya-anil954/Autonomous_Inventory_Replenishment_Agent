@@ -16,7 +16,7 @@ class TrendDirection(str, enum.Enum):
 
 
 class DemandTrend(Base, TimestampMixin):
-    __tablename__ = "demand_trends"
+    __tablename__ = "demand_trend"
 
     trend_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

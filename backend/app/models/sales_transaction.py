@@ -8,7 +8,7 @@ from app.models.base import Base, TimestampMixin
 
 
 class SalesTransaction(Base, TimestampMixin):
-    __tablename__ = "sales_transactions"
+    __tablename__ = "sales_transaction"
 
     sale_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
