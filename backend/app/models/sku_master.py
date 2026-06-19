@@ -2,7 +2,7 @@ from sqlalchemy import Column, String, Numeric, ForeignKey
 from sqlalchemy.dialects.postgresql import UUID
 import uuid
 
-from app.database import Base
+from app.models.base import Base
 
 
 class SKUMaster(Base):
@@ -16,7 +16,7 @@ class SKUMaster(Base):
 
     product_id = Column(
         UUID(as_uuid=True),
-        ForeignKey("products.product_id"),
+        ForeignKey("product.product_id"),
         nullable=False
     )
 

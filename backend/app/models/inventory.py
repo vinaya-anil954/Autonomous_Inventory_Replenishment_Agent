@@ -2,7 +2,7 @@ from sqlalchemy import Column, Integer, Boolean, DateTime, ForeignKey
 from sqlalchemy.dialects.postgresql import UUID
 import uuid
 
-from app.database import Base
+from app.models.base import Base
 
 
 class Inventory(Base):
