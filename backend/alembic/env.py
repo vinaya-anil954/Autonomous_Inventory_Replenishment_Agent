@@ -38,8 +38,8 @@ from app.models.chatbot_message import ChatbotMessage
 # The following model files are currently empty; import them after
 # adding model classes to avoid ImportError during autogenerate.
 # from app.models.agent_run import AgentRun
-# from app.models.replenishment_notification import ReplenishmentNotification
-# from app.models.replenishment_order import ReplenishmentOrder
+from app.models.replenishment_notification import ReplenishmentNotification
+from app.models.replenishment_order import ReplenishmentOrder
 
 # This is what --autogenerate compares against your actual DB
 target_metadata = Base.metadata
