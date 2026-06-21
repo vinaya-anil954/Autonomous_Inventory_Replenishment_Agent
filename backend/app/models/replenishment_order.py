@@ -68,7 +68,7 @@ class ReplenishmentOrder(Base,TimestampMixin):
     )
 
     cancellation_reason: Mapped[str|None] = mapped_column(
-        String(500),
+        String(800),
         nullable=True
     )
 

@@ -27,7 +27,7 @@ class ReplenishmentNotification(Base,TimestampMixin):
 
     run_id: Mapped[uuid.UUID] = mapped_column(
         Uuid,
-        ForeignKey("agent_runs.run_id"),
+        ForeignKey("agent_run.run_id"),
 
     )
 
@@ -61,7 +61,7 @@ class ReplenishmentNotification(Base,TimestampMixin):
     )
 
     agent_rationale: Mapped[str|None] = mapped_column(
-        String(750)
+        String(1000)
     )
 
     status: Mapped[NotificationStatus] = mapped_column(
