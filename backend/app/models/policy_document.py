@@ -1,5 +1,5 @@
 from uuid import UUID, uuid4
-from datetime import datetime
+from datetime import datetime,timezone
 
 from sqlalchemy import String, Boolean, DateTime, Enum, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
@@ -9,7 +9,7 @@ from app.models.base import Base, TimestampMixin
 
 class PolicyDocument(Base, TimestampMixin):
 
-    __tablename__ = "policy_documents"
+    __tablename__ = "policy_document"
 
     policy_id: Mapped[UUID] = mapped_column(
         primary_key=True,
@@ -52,7 +52,7 @@ class PolicyDocument(Base, TimestampMixin):
     )
 
     uploaded_at: Mapped[datetime] = mapped_column(
-        DateTime,
-        default=datetime.utcnow,
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
         nullable=False
     )
