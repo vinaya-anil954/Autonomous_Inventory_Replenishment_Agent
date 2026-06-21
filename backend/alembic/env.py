@@ -26,20 +26,20 @@ if config.config_file_name is not None:
 from app.models.base import Base
 
 from app.models.user import User                                        # Member 1
-from app.models.supplier import Supplier                                # Member 1
-'''                              
-from app.models.product import Product                                  # Member 2
-from app.models.sku_master import SKUMaster                             # Member 2
-from app.models.inventory import Inventory                              # Member 2
-from app.models.sales_transaction import SalesTransaction               # Member 3
-from app.models.demand_trend import DemandTrend                         # Member 3
-from app.models.agent_run import AgentRun                               # Member 4
-from app.models.policy_document import PolicyDocument                   # Member 5
-from app.models.chatbot_message import ChatbotMessage                   # Member 5
-from app.models.replenishment_notification import ReplenishmentNotification  # Member 6
-from app.models.replenishment_order import ReplenishmentOrder           # Member 6
-from app.models.audit_log import AuditLog                               # Shared
-'''
+from app.models.supplier import Supplier  
+from app.models.product import Product    
+from app.models.sku_master import SKUMaster
+from app.models.inventory import Inventory 
+from app.models.sales_transaction import SalesTransaction    
+from app.models.demand_trend import DemandTrend
+from app.models.audit_log import AuditLog
+from app.models.policy_document import PolicyDocument                 
+from app.models.chatbot_message import ChatbotMessage
+# The following model files are currently empty; import them after
+# adding model classes to avoid ImportError during autogenerate.
+# from app.models.agent_run import AgentRun
+# from app.models.replenishment_notification import ReplenishmentNotification
+# from app.models.replenishment_order import ReplenishmentOrder
 
 # This is what --autogenerate compares against your actual DB
 target_metadata = Base.metadata
