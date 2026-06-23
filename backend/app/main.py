@@ -2,7 +2,7 @@
 app/main.py
 
 IMPORTANT — exception handlers at the bottom ensure that HTTPException
-and Pydantic validation errors also return the {flag, data, message}
+and Pydantic validation errors also return the {success, data, message}
 envelope format, not FastAPI's default JSON error shape.
 Every member should include these handlers in main.py.
 """
@@ -23,17 +23,17 @@ app = FastAPI(
 
 @app.exception_handler(HTTPException)
 async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
-    """Converts FastAPI HTTPException to {flag, data, message} envelope."""
+    """Converts FastAPI HTTPException to {success, data, message} envelope."""
     return JSONResponse(
         status_code=exc.status_code,
-        content={"flag": False, "data": None, "message": exc.detail},
+        content={"success": False, "data": None, "message": exc.detail},
     )
 
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     """
-    Converts Pydantic validation errors (422) to {flag, data, message} envelope.
+    Converts Pydantic validation errors (422) to {success, data, message} envelope.
     Extracts the first error message for a clean, readable message.
     """
     errors = exc.errors()
@@ -44,7 +44,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
     return JSONResponse(
         status_code=422,
-        content={"flag": False, "data": None, "message": message},
+        content={"success": False, "data": None, "message": message},
     )
 
 
@@ -89,7 +89,7 @@ app.include_router(orders.router)
 
 @app.get("/health")
 def health_check():
-    return {"flag": True, "data": {"status": "ok"}, "message": None}
+    return {"success": True, "data": {"status": "ok"}, "message": None}
 
 from app.routers import products
 from app.routers import inventory
