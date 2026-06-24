@@ -2,6 +2,7 @@ from __future__ import annotations
 import re
 from typing import Literal
 from pydantic import BaseModel,EmailStr,Field,field_validator
+from uuid import UUID
 
 UserRoleLiteral = Literal["SUPER_ADMIN", "ADMIN", "EMPLOYEE", "SUPPLIER"]
 _PASSWORD_POLICY=re.compile(
@@ -28,13 +29,12 @@ class SignupRequest(BaseModel):
             raise ValueError("Name must not contatin HTML tags.")
         return v.strip()
 class SignupResponse(BaseModel):
-    id:int
-    full_name:str
-    email:EmailStr
-    role:str
-    is_active:bool
-
-    model_config={"from_attributes":True}
+    user_id: UUID
+    full_name: str
+    email: EmailStr
+    role: str
+    is_active: bool
+    model_config = {"from_attributes": True}
 class LoginRequest(BaseModel):
     email:EmailStr
     password:str

@@ -6,6 +6,7 @@ All other modules import from here; never import jose/bcrypt directly elsewhere.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -14,6 +15,8 @@ import bcrypt
 from jose import JWTError, jwt
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -60,27 +63,32 @@ def _build_token(
         "exp": now + expires_delta,
         **extra_claims,
     }
+    logger.debug("Building %s token for subject=%s", token_type, subject)
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=ALGORITHM)
 
 
 def create_access_token(user_id: int, role: str, email: str) -> str:
     """Issue a short-lived access token (8 h)."""
-    return _build_token(
+    token = _build_token(
         subject=str(user_id),
         token_type="access",
         extra_claims={"role": role, "email": email},
         expires_delta=timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES),
     )
+    logger.info("Issued access token for user_id=%s role=%s", user_id, role)
+    return token
 
 
 def create_refresh_token(user_id: int) -> str:
     """Issue a long-lived refresh token (7 d)."""
-    return _build_token(
+    token = _build_token(
         subject=str(user_id),
         token_type="refresh",
         extra_claims={},
         expires_delta=timedelta(minutes=REFRESH_TOKEN_EXPIRE_MINUTES),
     )
+    logger.info("Issued refresh token for user_id=%s", user_id)
+    return token
 
 
 # ---------------------------------------------------------------------------
@@ -102,15 +110,22 @@ def decode_token(token: str, expected_type: str = "access") -> dict[str, Any]:
             token, settings.SECRET_KEY, algorithms=[ALGORITHM]
         )
     except JWTError as exc:
+        logger.warning("JWT decode failed: %s", exc)
         raise TokenError(f"JWT decode failed: {exc}") from exc
 
     if payload.get("type") != expected_type:
+        logger.warning(
+            "Wrong token type: expected '%s', got '%s'",
+            expected_type,
+            payload.get("type"),
+        )
         raise TokenError(
             f"Wrong token type: expected '{expected_type}', got '{payload.get('type')}'"
         )
 
     jti: str | None = payload.get("jti")
     if jti and jti in _token_blacklist:
+        logger.warning("Rejected blacklisted token jti=%s", jti)
         raise TokenError("Token has been revoked")
 
     return payload
@@ -135,7 +150,9 @@ def blacklist_token(token: str) -> None:
         jti: str | None = payload.get("jti")
         if jti:
             _token_blacklist.add(jti)
-    except JWTError:
+            logger.info("Blacklisted token jti=%s", jti)
+    except JWTError as exc:
+        logger.debug("Malformed token received for blacklist: %s", exc)
         pass  # malformed token — nothing to blacklist
 
 

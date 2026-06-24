@@ -15,9 +15,10 @@ class TestSignup:
         assert res.status_code == 201
         data = res.json()
         assert data["email"] == STAFF_USER["email"]
-        assert data["role"] == "STAFF"
+        assert data["role"] == "EMPLOYEE"
+        assert "user_id" in data
         assert "password" not in data
-        assert "hashed_password" not in data
+        assert "password_hash" not in data
 
     def test_signup_weak_password(self, client: TestClient):
         res = client.post("/auth/signup", json={**STAFF_USER, "password": "weak"})

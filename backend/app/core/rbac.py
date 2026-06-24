@@ -16,6 +16,8 @@ from __future__ import annotations
 from typing import Sequence 
 #FastAPI dependancies and exceptions
 from fastapi import Depends,HTTPException,status
+import logging
+
 #Reads Authorization:Bearer <token>
 from fastapi.security import(
     HTTPAuthorizationCredentials,
@@ -26,6 +28,8 @@ from app.core.security import(
     TokenError,
     decode_token
 )
+
+logger = logging.getLogger(__name__)
 
 #================================================
 #BEARER TOKEN READER
@@ -42,7 +46,7 @@ _bearer=HTTPBearer(auto_error=True)
 class CurrentUser:
     def __init__(
         self,
-        user_id:int,
+        user_id:str,
         role:str,
         email:str,
         jti:str
@@ -62,44 +66,55 @@ class CurrentUser:
     #GET CURRENT USER
 async def get_current_user(
         #Read bearer token automatically
-        credentials:HTTPAuthorizationCredntials
-        =Depends(_bearer)
-)->CurrentUser:
+        credentials: HTTPAuthorizationCredentials
+        = Depends(_bearer)
+) -> CurrentUser:
     
-        """
+    """
     Extract token
     Decode token
-    Return current User onject
+    Return current User object
     Raise 401 if invalid token
     """
 
-    #Actual JWT string
-        token=credentials.credentials
-        try:
-            #Decode token
-            payload=decode_token(
-            token,expected_type="access"
+    token = credentials.credentials
+    logger.debug("Decoding access token for current user")
+    try:
+        payload = decode_token(
+            token, expected_type="access"
         )
-        except TokenError as exc:
-            raise HTTPException(
+    except TokenError as exc:
+        logger.warning("Access token decode failed: %s", exc)
+        raise HTTPException(
             status_code=
             status.HTTP_401_UNAUTHORIZED,
             detail=str(exc),
-                headers={
-                "WWW-Authenticate ":
+            headers={
+                "WWW-Authenticate":
                 "Bearer"
             },
         ) from exc
-        return CurrentUser(
-        user_id=int(payload["sub"]),
-    role=payload.get("role",""),
-    email=payload.get("email",""),
-    jti=payload.get("jti",""),)
 
-def require_roles(*allowed_roles:str):
-    allowed=set(allowed_roles)
-    async def _check(current_user:CurrentUser=Depends(get_current_user))->CurrentUser:
+    current_user = CurrentUser(
+        user_id=payload["sub"],
+        role=payload.get("role",""),
+        email=payload.get("email",""),
+        jti=payload.get("jti",""),
+    )
+    logger.info("Authenticated current user id=%s role=%s", current_user.user_id, current_user.role)
+    return current_user
+
+def require_roles(*allowed_roles: str):
+    allowed = set(allowed_roles)
+
+    async def _check(current_user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
         if current_user.role not in allowed:
+            logger.warning(
+                "Role check failed for user_id=%s role=%s allowed=%s",
+                current_user.user_id,
+                current_user.role,
+                sorted(allowed),
+            )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=(
@@ -107,7 +122,9 @@ def require_roles(*allowed_roles:str):
                     f"Your role:{current_user.role}"
                 ),
             )
+        logger.debug("Role check passed for user_id=%s", current_user.user_id)
         return current_user
+
     return _check
 require_authenticated=get_current_user
 require_super_admin=require_roles("SUPER_ADMIN")
