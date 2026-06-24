@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from typing import List, Optional
 from uuid import UUID
 from datetime import datetime
@@ -30,4 +30,20 @@ class PolicyUploadEnvelope(ResponseEnvelope[PolicyUploadResponse]):
     pass
 
 class PaginatedPolicyEnvelope(ResponseEnvelope[PaginatedPolicyResponse]):
+    pass
+
+# --- RAG Engine Schemas ---
+
+class RAGQueryRequest(BaseModel):
+    category: str = Field(..., description="The procurement product category to filter or query against")
+    supplier_id: UUID = Field(..., description="The unique identifier of the supplier context")
+
+class PolicyChunkResponse(BaseModel):
+    chunk_id: UUID
+    text: str
+    score: float
+    source_policy_id: Optional[UUID] = None
+    model_config = ConfigDict(from_attributes=True)
+
+class RAGQueryEnvelope(ResponseEnvelope[List[PolicyChunkResponse]]):
     pass
