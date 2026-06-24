@@ -8,13 +8,14 @@ logger = logging.getLogger("app.services.chatbot_service")
 
 class ChatbotService:
     @staticmethod
-    def log_message(db: Session, message_data: ChatbotMessageCreate, user_id: UUID, resolved_intent: str = None) -> ChatbotMessage:
+    def log_message(db: Session, message_data: ChatbotMessageCreate, user_id: UUID, ai_response: str, resolved_intent: str = None) -> ChatbotMessage:
         logger.info(f"Logging chatbot session entry for session: {message_data.session_id} by user: {user_id}")
         try:
             db_message = ChatbotMessage(
                 session_id=message_data.session_id,
                 user_id=user_id,
                 message_text=message_data.message_text,
+                ai_response=ai_response,
                 resolved_intent=resolved_intent
             )
             db.add(db_message)
