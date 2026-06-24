@@ -63,7 +63,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 # app.include_router(inventory.router)
 from app.routers import products
 from app.routers import inventory
-from backend import app
+#from backend import app
 
 app.include_router(products.router)
 app.include_router(inventory.router)
