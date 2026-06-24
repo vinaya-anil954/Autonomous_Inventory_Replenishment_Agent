@@ -31,6 +31,8 @@ class ChatbotMessageResponse(ChatbotMessageBase):
     user_id: UUID  # Unique identity code of the logged-in user who sent it
     resolved_intent: Optional[str] = None  # What the AI thought the user wanted to do, can be empty
     created_at: datetime  # The exact automated date/time stamp when it hit the database
+    model_config = {"from_attributes": True}
+    
 
     # Configuration subclass to modify Pydantic behavior settings
     class Config:
