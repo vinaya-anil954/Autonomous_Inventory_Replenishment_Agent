@@ -97,3 +97,7 @@ from backend import app
 
 app.include_router(products.router)
 app.include_router(inventory.router)
+
+#Member 3 - Safe Stock
+from app.routers import safe_stock
+app.include_router(safe_stock.router)
