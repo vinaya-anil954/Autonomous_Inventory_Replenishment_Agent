@@ -5,6 +5,7 @@ from sqlalchemy import Enum as SQLEnum
 from sqlalchemy import Uuid,Integer,Float,String,DateTime,ForeignKey
 from sqlalchemy.sql import func
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import relationship
 from app.models.base import Base, TimestampMixin
 
 class NotificationStatus(Enum):
@@ -89,6 +90,18 @@ class ReplenishmentNotification(Base,TimestampMixin):
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False
+    )
+
+    # ORM relationships (convenience attributes used by services)
+    sku = relationship("SKUMaster", foreign_keys=[sku_id])
+    supplier = relationship("Supplier", foreign_keys=[supplier_id])
+    agent_run = relationship("AgentRun", foreign_keys=[run_id])
+    actioned_user = relationship("User", foreign_keys=[actioned_by])
+    # one-to-one link to ReplenishmentOrder (order.notification_id is unique)
+    order = relationship(
+        "ReplenishmentOrder",
+        uselist=False,
+        back_populates="notification",
     )
 
 

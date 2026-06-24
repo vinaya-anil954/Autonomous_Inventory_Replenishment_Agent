@@ -89,6 +89,7 @@ async def _get_or_404(
 
 def _to_out(o: ReplenishmentOrder) -> OrderOut:
     sku_code = product_name = supplier_name = None
+    category = None
 
     if o.sku:
         sku_code = o.sku.sku_code
@@ -105,6 +106,7 @@ def _to_out(o: ReplenishmentOrder) -> OrderOut:
         sku_id=o.sku_id,
         sku_code=sku_code,
         product_name=product_name,
+        category=category,
         supplier_id=o.supplier_id,
         supplier_name=supplier_name,
         ordered_qty=o.ordered_qty,
