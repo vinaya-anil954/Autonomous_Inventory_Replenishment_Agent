@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.core.logging import configure_logging
-from app.routers import auth, inventory, notifications, orders, products, suppliers
+from app.routers import auth, inventory, notifications, orders, products, safe_stock, suppliers
 
 configure_logging()
 logger = logging.getLogger(__name__)
@@ -22,6 +22,7 @@ app.include_router(products.router)
 app.include_router(inventory.router)
 app.include_router(notifications.router)
 app.include_router(orders.router)
+app.include_router(safe_stock.router)
 
 # -----------------------------------------------------------------------
 # Global exception handlers — enforce envelope format on ALL errors
@@ -57,3 +58,17 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 @app.get("/health")
 def health_check():
     return {"success": True, "data": {"status": "ok"}, "message": None}
+<<<<<<< HEAD
+=======
+
+from app.routers import products
+from app.routers import inventory
+from backend import app
+
+app.include_router(products.router)
+app.include_router(inventory.router)
+
+#Member 3 - Safe Stock
+from app.routers import safe_stock
+app.include_router(safe_stock.router)
+>>>>>>> origin/feature/member3-safe-stock
