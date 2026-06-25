@@ -47,7 +47,7 @@ async def list_orders(
     page: int  = Query(0, ge=0),
     size: int  = Query(20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(require_roles(_ALL_ROLES)),
+    current_user=Depends(require_roles(*_ALL_ROLES)),
 ):
     logger.info("GET /orders | user=%s role=%s", current_user["user_id"], current_user["role"])
 
@@ -78,7 +78,7 @@ async def list_orders(
 async def get_order(
     order_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(require_roles(_ALL_ROLES)),
+    current_user=Depends(require_roles(*_ALL_ROLES)),
 ):
     logger.info("GET /orders/%s | user=%s", order_id, current_user["user_id"])
 
@@ -108,7 +108,7 @@ async def acknowledge_order(
     order_id: uuid.UUID,
     body: AcknowledgeOrderRequest,
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(require_roles(_SUPPLIER)),
+    current_user=Depends(require_roles(*_SUPPLIER)),
 ):
     logger.info(
         "POST /orders/%s/acknowledge | supplier=%s", order_id, current_user["supplier_id"]
@@ -135,7 +135,7 @@ async def update_order_status(
     order_id: uuid.UUID,
     body: UpdateOrderStatusRequest,
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(require_roles(["ADMIN", "SUPER_ADMIN", "SUPPLIER"])),
+    current_user=Depends(require_roles("ADMIN", "SUPER_ADMIN", "SUPPLIER")),
 ):
     logger.info(
         "PATCH /orders/%s/status target=%s | user=%s role=%s",

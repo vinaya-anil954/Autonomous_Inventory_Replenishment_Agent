@@ -44,7 +44,7 @@ async def list_notifications(
     page: int = Query(0, ge=0, description="Page number (0-indexed)."),
     size: int = Query(20, ge=1, le=100, description="Page size (max 100)."),
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(require_roles(_ALL_INTERNAL)),
+    current_user=Depends(require_roles(*_ALL_INTERNAL)),
 ):
     logger.info(
         "GET /notifications | user=%s role=%s", current_user["user_id"], current_user["role"]
@@ -74,7 +74,7 @@ async def approve_notification(
     notification_id: uuid.UUID,
     body: ApproveNotificationRequest,
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(require_roles(_ALL_INTERNAL)),
+    current_user=Depends(require_roles(*_ALL_INTERNAL)),
 ):
     logger.info(
         "PUT /notifications/%s/approve | user=%s", notification_id, current_user["user_id"]
@@ -101,7 +101,7 @@ async def reject_notification(
     notification_id: uuid.UUID,
     body: RejectNotificationRequest,
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(require_roles(_ALL_INTERNAL)),
+    current_user=Depends(require_roles(*_ALL_INTERNAL)),
 ):
     logger.info(
         "POST /notifications/%s/reject | user=%s", notification_id, current_user["user_id"]
@@ -128,7 +128,7 @@ async def edit_notification(
     notification_id: uuid.UUID,
     body: EditNotificationRequest,
     db: AsyncSession = Depends(get_db),
-    current_user=Depends(require_roles(_ALL_INTERNAL)),
+    current_user=Depends(require_roles(*_ALL_INTERNAL)),
 ):
     logger.info(
         "PATCH /notifications/%s/edit | user=%s role=%s",
