@@ -1,11 +1,29 @@
+<<<<<<< HEAD
+"""
+app/main.py
+
+IMPORTANT — exception handlers at the bottom ensure that HTTPException
+and Pydantic validation errors also return the {success, data, message}
+envelope format, not FastAPI's default JSON error shape.
+Every member should include these handlers in main.py.
+"""
+
 import logging
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Request, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.core.logging import configure_logging
-from app.routers import auth, inventory, notifications, orders, products, safe_stock, suppliers
+from app.routers import (
+    auth,
+    suppliers,
+    products,
+    inventory,
+    notifications,
+    orders,
+    safe_stock,
+)
 
 configure_logging()
 logger = logging.getLogger(__name__)
@@ -15,6 +33,10 @@ app = FastAPI(
     title="AIRA — Autonomous Inventory Replenishment Agent",
     version="1.1.0",
 )
+
+# -----------------------------------------------------------------------
+# Routers
+# -----------------------------------------------------------------------
 
 app.include_router(auth.router)
 app.include_router(suppliers.router)
@@ -58,17 +80,3 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 @app.get("/health")
 def health_check():
     return {"success": True, "data": {"status": "ok"}, "message": None}
-<<<<<<< HEAD
-=======
-
-from app.routers import products
-from app.routers import inventory
-from backend import app
-
-app.include_router(products.router)
-app.include_router(inventory.router)
-
-#Member 3 - Safe Stock
-from app.routers import safe_stock
-app.include_router(safe_stock.router)
->>>>>>> origin/feature/member3-safe-stock

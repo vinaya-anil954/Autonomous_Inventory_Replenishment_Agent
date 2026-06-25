@@ -5,6 +5,7 @@ from datetime import datetime
 from sqlalchemy import Uuid,Integer,Numeric, String, ForeignKey,DateTime
 from sqlalchemy import Enum as SQLEnum
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import relationship
 from app.models.base import Base,TimestampMixin
 
 class OrderStatus(Enum):
@@ -13,6 +14,16 @@ class OrderStatus(Enum):
     IN_TRANSIT = "IN_TRANSIT"
     DELIVERED = "DELIVERED"
     CANCELLED = "CANCELLED"
+
+
+# State machine definition: allowed next states for each OrderStatus
+VALID_TRANSITIONS = {
+    OrderStatus.ORDER_PLACED: [OrderStatus.ACKNOWLEDGED, OrderStatus.CANCELLED],
+    OrderStatus.ACKNOWLEDGED: [OrderStatus.IN_TRANSIT, OrderStatus.CANCELLED],
+    OrderStatus.IN_TRANSIT: [OrderStatus.DELIVERED],
+    OrderStatus.DELIVERED: [],
+    OrderStatus.CANCELLED: [],
+}
 
 class ReplenishmentOrder(Base,TimestampMixin):
     __tablename__="replenishment_order"
@@ -86,6 +97,18 @@ class ReplenishmentOrder(Base,TimestampMixin):
         Uuid,
         ForeignKey("user.user_id")
     )
+
+    # ORM relationships (convenience attributes for joinedload in services)
+    sku = relationship("SKUMaster", foreign_keys=[sku_id])
+    supplier = relationship("Supplier", foreign_keys=[supplier_id])
+    notification = relationship(
+        "ReplenishmentNotification",
+        foreign_keys=[notification_id],
+        uselist=False,
+        back_populates="order",
+    )
+    created_user = relationship("User", foreign_keys=[created_by])
+    cancelled_user = relationship("User", foreign_keys=[cancelled_by])
 
 
 
