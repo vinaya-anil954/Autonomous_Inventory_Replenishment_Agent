@@ -1,21 +1,27 @@
-"""
-app/main.py
+import logging
 
-IMPORTANT — exception handlers at the bottom ensure that HTTPException
-and Pydantic validation errors also return the {success, data, message}
-envelope format, not FastAPI's default JSON error shape.
-Every member should include these handlers in main.py.
-"""
-
-from fastapi import FastAPI, Request, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from app.core.logging import configure_logging
+from app.routers import auth, inventory, notifications, orders, products, suppliers
+
+configure_logging()
+logger = logging.getLogger(__name__)
+logger.info("Starting AIRA application")
 
 app = FastAPI(
     title="AIRA — Autonomous Inventory Replenishment Agent",
     version="1.1.0",
 )
 
+app.include_router(auth.router)
+app.include_router(suppliers.router)
+app.include_router(products.router)
+app.include_router(inventory.router)
+app.include_router(notifications.router)
+app.include_router(orders.router)
 
 # -----------------------------------------------------------------------
 # Global exception handlers — enforce envelope format on ALL errors
@@ -48,52 +54,6 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     )
 
 
-# -----------------------------------------------------------------------
-# Routers — each member uncomments their own when ready
-# -----------------------------------------------------------------------
-
-# Member 1 — Auth + Suppliers
-# from app.routers import auth, suppliers
-# app.include_router(auth.router)
-# app.include_router(suppliers.router)
-
-# Member 2 — Products + Inventory
-# from app.routers import products, inventory
-# app.include_router(products.router)
-# app.include_router(inventory.router)
-from app.routers import products
-from app.routers import inventory
-from backend import app
-
-app.include_router(products.router)
-app.include_router(inventory.router)
-
-# Member 3 — Safe Stock
-# from app.routers import safe_stock
-# app.include_router(safe_stock.router)
-
-# Member 4 — Agent
-# from app.routers import agent
-# app.include_router(agent.router)
-
-# Member 5 — Policies + Chatbot
-# from app.routers import policies, chatbot
-# app.include_router(policies.router)
-# app.include_router(chatbot.router)
-
-# Member 6 — Notifications + Orders
-from app.routers import notifications, orders
-app.include_router(notifications.router)
-app.include_router(orders.router)
-
-
 @app.get("/health")
 def health_check():
     return {"success": True, "data": {"status": "ok"}, "message": None}
-
-from app.routers import products
-from app.routers import inventory
-from backend import app
-
-app.include_router(products.router)
-app.include_router(inventory.router)
