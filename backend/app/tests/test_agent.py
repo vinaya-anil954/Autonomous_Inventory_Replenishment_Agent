@@ -2,18 +2,21 @@
 app/tests/test_agent.py
 Owner: Member 4 (AI Agent Core)
 
-These tests are intentionally DB-free for now, since no shared
-conftest.py / test database fixture exists yet on the team's repo.
-They cover:
+These tests are intentionally DB-free for now, since conftest.py has
+no test database fixture set up yet. They cover:
   1. The request/response schemas (schemas/agent.py)
   2. The pure calculation functions used inside the 8-step loop
      (agent_service.py) — no database, no network, just the formulas.
+  3. rag_client.py's failure handling, using a mock instead of a real
+     database/vector store — Member 5's vector DB is not ready yet,
+     so we simulate both the success and failure paths.
 
-Once a shared test DB fixture exists, add a second file (or a new
-section here) for tests that exercise execute_scan() end-to-end.
+Once a shared test DB fixture exists, add integration tests that
+exercise execute_scan() end-to-end against real tables.
 """
 
 import uuid
+from unittest.mock import patch
 import pytest
 
 from app.schemas.agent import (
@@ -29,6 +32,7 @@ from app.services.agent_service import (
     is_stockout_risk,
     calculate_recommended_qty,
 )
+from app.integrations import rag_client
 
 
 # ---------------------------------------------------------------------
@@ -134,7 +138,6 @@ class TestResolveEffectiveSafeStock:
         assert result == 50
 
     def test_falls_back_to_system_value_if_override_is_none(self):
-        # override_active=True but no override value actually set
         result = resolve_effective_safe_stock(
             system_safe_stock=50,
             company_override_safe_stock=None,
@@ -146,8 +149,6 @@ class TestResolveEffectiveSafeStock:
 class TestProjectedStock:
 
     def test_basic_calculation(self):
-        # currentStock=100, avgDailyDemand=5, leadTimeDays=4
-        # expected: 100 - (5 * 4) = 80
         result = calculate_projected_stock(
             current_stock=100, avg_daily_demand=5, lead_time_days=4
         )
@@ -163,7 +164,6 @@ class TestProjectedStock:
 class TestStockoutRisk:
 
     def test_flags_risk_when_projected_equals_safe_stock(self):
-        # spec says "<=" triggers risk, so equal should count as risk
         assert is_stockout_risk(projected_stock=50, effective_safe_stock=50) is True
 
     def test_flags_risk_when_projected_below_safe_stock(self):
@@ -176,8 +176,6 @@ class TestStockoutRisk:
 class TestRecommendedQty:
 
     def test_basic_calculation(self):
-        # avgDailyDemand=5, leadTime=4, reviewCycle=7, safeStock=50, currentStock=20
-        # expected: (5 * (4+7)) + 50 - 20 = 55 + 50 - 20 = 85
         result = calculate_recommended_qty(
             avg_daily_demand=5,
             lead_time_days=4,
@@ -188,9 +186,6 @@ class TestRecommendedQty:
         assert result == 85
 
     def test_never_returns_negative(self):
-        # If current stock is already very high, the raw formula could
-        # go negative — we should clamp it to 0, not recommend a
-        # negative reorder quantity.
         result = calculate_recommended_qty(
             avg_daily_demand=1,
             lead_time_days=1,
@@ -199,3 +194,41 @@ class TestRecommendedQty:
             current_stock=1000,
         )
         assert result == 0
+
+
+# ---------------------------------------------------------------------
+# rag_client tests — using mocks, since Member 5's vector DB isn't
+# ready yet. We simulate both a successful call and a failure, to
+# prove our side handles both gracefully.
+# ---------------------------------------------------------------------
+
+class TestRagClient:
+
+    def test_returns_chunks_on_success(self):
+        fake_chunks = [
+            {"chunk_id": uuid.uuid4(), "text": "Reorder policy text", "score": 0.91, "source_policy_id": uuid.uuid4()}
+        ]
+        with patch(
+            "app.integrations.rag_client.PolicyService.retrieve_relevant_chunks",
+            return_value=fake_chunks,
+        ):
+            result = rag_client.retrieve_policy_chunks(
+                db=None,  # not used by the mock
+                category="GROCERY",
+                supplier_id=uuid.uuid4(),
+            )
+        assert result == fake_chunks
+
+    def test_returns_empty_list_when_retrieval_raises(self):
+        # Simulates the current real-world situation: Member 5's
+        # vector DB / table doesn't exist yet, so this call fails.
+        with patch(
+            "app.integrations.rag_client.PolicyService.retrieve_relevant_chunks",
+            side_effect=Exception("relation 'policy_chunk' does not exist"),
+        ):
+            result = rag_client.retrieve_policy_chunks(
+                db=None,
+                category="GROCERY",
+                supplier_id=uuid.uuid4(),
+            )
+        assert result == []

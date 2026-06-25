@@ -1,3 +1,4 @@
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -16,6 +17,8 @@ from app.models.replenishment_notification import (
 from app.schemas.agent import AgentRunCreateRequest
 from app.integrations import rag_client
 from app.database import SessionLocal
+
+logger = logging.getLogger("app.services.agent_service")
 
 
 # Fixed constant for now — how many days ahead a "review cycle" covers.
@@ -88,6 +91,8 @@ def create_run_record(
     """
     trigger_type = TriggerType.MANUAL if triggered_by else TriggerType.SCHEDULED
 
+    logger.info(f"Creating new agent run. scope={request.scope}, trigger_type={trigger_type}")
+
     new_run = AgentRun(
         scope=request.scope,
         triggered_by=triggered_by,
@@ -100,11 +105,14 @@ def create_run_record(
     db.commit()
     db.refresh(new_run)
 
+    logger.info(f"Agent run created with run_id={new_run.run_id}")
+
     return new_run
 
 
 def get_run_by_id(db: Session, run_id: uuid.UUID) -> AgentRun | None:
     """Simple lookup used by GET /agent/run/{run_id}."""
+    logger.info(f"Fetching agent run report for run_id={run_id}")
     return db.query(AgentRun).filter(AgentRun.run_id == run_id).first()
 
 
@@ -128,7 +136,9 @@ def _resolve_skus_for_scope(db: Session, request: AgentRunCreateRequest) -> list
         query = query.filter(Product.product_id == request.product_id)
     # RunScope.ALL -> no extra filter, scan everything
 
-    return query.all()
+    skus = query.all()
+    logger.info(f"Resolved scope={request.scope} to {len(skus)} SKU(s) to scan")
+    return skus
 
 
 # ---------------------------------------------------------------------
@@ -149,29 +159,29 @@ def _evaluate_sku(db: Session, sku: SKUMaster, run_id: uuid.UUID) -> dict:
     # --- Step 1: current stock + product metadata ---
     inventory = db.query(Inventory).filter(Inventory.sku_id == sku.sku_id).first()
     if inventory is None:
+        logger.warning(f"sku_id={sku.sku_id}: no inventory record found, skipping")
         return {"status": "error", "reason": "No inventory record found for this SKU"}
 
     product = db.query(Product).filter(Product.product_id == sku.product_id).first()
     if product is None:
+        logger.warning(f"sku_id={sku.sku_id}: no product record found, skipping")
         return {"status": "error", "reason": "No product record found for this SKU"}
 
     # --- Step 2: demand trend data ---
     demand = db.query(DemandTrend).filter(DemandTrend.sku_id == sku.sku_id).first()
     if demand is None or demand.avg_daily_demand is None:
+        logger.warning(f"sku_id={sku.sku_id}: no demand trend data available, skipping")
         return {"status": "error", "reason": "No demand trend data available"}
 
     # --- Step 3: RAG policy retrieval (Member 5's interface) ---
-    try:
-        policy_chunks = rag_client.retrieve_policy_chunks(
-            category=product.category,
-            supplier_id=product.supplier_id,
-        )
-    except Exception as exc:
-        # A RAG failure should not crash the whole scan for this SKU's
-        # risk calculation — we log it and continue with no policy context.
-        policy_chunks = []
-        # (Keeping this lenient on purpose: steps 4-8 don't strictly need
-        # policy_chunks to compute risk; they're context for the rationale.)
+    # NOTE: Member 5's vector database is still being set up as of this
+    # writing — failures here are expected and handled inside rag_client
+    # itself. This call will safely return [] until that's ready.
+    policy_chunks = rag_client.retrieve_policy_chunks(
+        db=db,
+        category=product.category,
+        supplier_id=product.supplier_id,
+    )
 
     # --- Step 4: effective safe stock ---
     effective_safe_stock = resolve_effective_safe_stock(
@@ -181,11 +191,13 @@ def _evaluate_sku(db: Session, sku: SKUMaster, run_id: uuid.UUID) -> dict:
     )
 
     if effective_safe_stock is None:
+        logger.warning(f"sku_id={sku.sku_id}: no safe stock value available, skipping")
         return {"status": "error", "reason": "No safe stock value available"}
 
     # --- Lead time (needed for steps 5 and 7) ---
     supplier = db.query(Supplier).filter(Supplier.supplier_id == product.supplier_id).first()
     if supplier is None:
+        logger.warning(f"sku_id={sku.sku_id}: no supplier found, skipping")
         return {"status": "error", "reason": "No supplier found for this product"}
 
     lead_time_days = supplier.lead_time_days
@@ -200,7 +212,10 @@ def _evaluate_sku(db: Session, sku: SKUMaster, run_id: uuid.UUID) -> dict:
 
     # --- Step 6: risk classification ---
     if not is_stockout_risk(projected_stock, effective_safe_stock):
+        logger.info(f"sku_id={sku.sku_id}: HEALTHY (projected={projected_stock}, safe_stock={effective_safe_stock})")
         return {"status": "healthy"}
+
+    logger.info(f"sku_id={sku.sku_id}: STOCKOUT_RISK detected (projected={projected_stock}, safe_stock={effective_safe_stock})")
 
     # --- Step 7: recommended quantity (only reached if STOCKOUT_RISK) ---
     recommended_qty = calculate_recommended_qty(
@@ -217,7 +232,8 @@ def _evaluate_sku(db: Session, sku: SKUMaster, run_id: uuid.UUID) -> dict:
         f"effective safe stock ({effective_safe_stock})."
     ]
     if policy_chunks:
-        rationale_parts.append("Relevant policy context was considered.")
+        # policy_chunks is a list of dicts: {chunk_id, text, score, source_policy_id}
+        rationale_parts.append(f"Considered {len(policy_chunks)} relevant policy chunk(s).")
 
     notification = ReplenishmentNotification(
         run_id=run_id,
@@ -230,6 +246,8 @@ def _evaluate_sku(db: Session, sku: SKUMaster, run_id: uuid.UUID) -> dict:
         status=NotificationStatus.PENDING,
     )
     db.add(notification)
+
+    logger.info(f"sku_id={sku.sku_id}: notification created, recommended_qty={recommended_qty}")
 
     return {"status": "risk_flagged"}
 
@@ -246,10 +264,13 @@ def execute_scan(run_id: uuid.UUID, request: AgentRunCreateRequest) -> None:
     Opens its own DB session since the request-scoped session from the
     router is already closed by the time this runs.
     """
+    logger.info(f"Starting scan for run_id={run_id}, scope={request.scope}")
+
     db = SessionLocal()
     try:
         run = db.query(AgentRun).filter(AgentRun.run_id == run_id).first()
         if run is None:
+            logger.error(f"run_id={run_id} not found at scan start — aborting")
             return  # should not happen, but guard against it
 
         skus = _resolve_skus_for_scope(db, request)
@@ -281,9 +302,15 @@ def execute_scan(run_id: uuid.UUID, request: AgentRunCreateRequest) -> None:
 
         db.commit()
 
+        logger.info(
+            f"Scan complete for run_id={run_id}: "
+            f"scanned={products_scanned}, risks={risks_detected}, errors={len(errors)}"
+        )
+
     except Exception:
         # If anything unexpected blows up the whole run, mark it FAILED
         # rather than leaving it stuck on RUNNING forever.
+        logger.exception(f"Scan for run_id={run_id} failed unexpectedly")
         db.rollback()
         run = db.query(AgentRun).filter(AgentRun.run_id == run_id).first()
         if run is not None:

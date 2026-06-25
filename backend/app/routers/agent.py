@@ -1,3 +1,4 @@
+import logging
 import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
@@ -11,6 +12,8 @@ from app.schemas.agent import (
     AgentRunReportResponse,
 )
 from app.services import agent_service
+
+logger = logging.getLogger("app.routers.agent")
 
 router = APIRouter()
 
@@ -30,6 +33,10 @@ def trigger_agent_run(
     current_user: CurrentUser = Depends(require_authenticated),
 ) -> AgentRunInitiatedResponse:
 
+    logger.info(
+        f"User {current_user.user_id} requested agent run, scope={request.scope}"
+    )
+
     # Step 1: create the agent_run row right away (status = RUNNING).
     # This is fast — just an insert, so the caller isn't kept waiting.
     new_run = agent_service.create_run_record(
@@ -45,6 +52,8 @@ def trigger_agent_run(
         run_id=new_run.run_id,
         request=request,
     )
+
+    logger.info(f"Agent run {new_run.run_id} queued, scan will run in background")
 
     # Step 3: respond immediately with the run_id so the caller can
     # poll GET /agent/run/{run_id} later to check progress.
@@ -64,11 +73,14 @@ def get_agent_run_report(
     current_user: CurrentUser = Depends(require_authenticated),
 ) -> AgentRunReportResponse:
 
+    logger.info(f"User {current_user.user_id} requested report for run_id={run_id}")
+
     run = agent_service.get_run_by_id(db=db, run_id=run_id)
 
     # If no run exists with this ID, tell the caller clearly (404)
     # instead of crashing or returning an empty/confusing response.
     if run is None:
+        logger.warning(f"No agent run found for run_id={run_id}")
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"No agent run found with run_id={run_id}",
