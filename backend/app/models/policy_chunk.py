@@ -1,7 +1,7 @@
 from sqlalchemy import Column, String, ForeignKey, Integer
 from sqlalchemy.dialects.postgresql import UUID
 from pgvector.sqlalchemy import Vector
-from app.database import Base
+from app.models.base import Base
 
 class PolicyChunk(Base):
     __tablename__ = "policy_document_chunks"

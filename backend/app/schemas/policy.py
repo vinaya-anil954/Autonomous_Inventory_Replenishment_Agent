@@ -4,6 +4,24 @@ from uuid import UUID
 from datetime import datetime
 from app.schemas.base import ResponseEnvelope
 
+class PolicyDocumentCreate(BaseModel):
+    title: str = Field(..., description="Policy document title")
+    file_type: str = Field(..., description="File type (PDF, DOCX, TXT)")
+    scope: str = Field(..., description="Policy scope (GLOBAL, CATEGORY, SUPPLIER)")
+    scope_ref_id: Optional[UUID] = Field(None, description="Reference ID for scoped policies")
+    is_active: bool = Field(True, description="Whether the policy is active")
+
+class PolicyDocumentResponse(BaseModel):
+    policy_id: UUID
+    title: str
+    file_type: str
+    scope: str
+    scope_ref_id: Optional[UUID] = None
+    is_active: bool
+    uploaded_by: UUID
+    uploaded_at: datetime
+    model_config = ConfigDict(from_attributes=True)
+
 class PolicyUploadResponse(BaseModel):
     policy_id: UUID
     filename: str
