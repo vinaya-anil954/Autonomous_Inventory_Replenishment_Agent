@@ -11,22 +11,29 @@ logger = logging.getLogger("app.routers.chatbot")
 router = APIRouter(prefix="/chatbot", tags=["Chatbot"])
 
 @router.post("/message", status_code=status.HTTP_201_CREATED)
-def log_chat_message(message_in: ChatbotMessageCreate, db: Session = Depends(get_db)):
+def send_chatbot_message(message_in: ChatbotMessageCreate, db: Session = Depends(get_db)):
+    # Explicitly using the static User ID placeholder provided in your original template
     dummy_user_id = UUID("00000000-0000-0000-0000-000000000000")
-    logger.info(f"Received chatbot message payload for session: {message_in.session_id}")
+    logger.info(f"Processing live chatbot response query for session: {message_in.session_id}")
+    
     try:
-        dummy_ai_response = "This is a placeholder response until the LLM generation chain is integrated."
-        new_message = ChatbotService.log_message(
+        # Calls your new service layer function which handles:
+        # 1. Semantic HNSW search via match_policy_chunks in Supabase
+        # 2. Context assembly
+        # 3. Model completion with Gemini (gemini-2.5-flash)
+        # 4. Recording transaction to the database
+        processed_message = ChatbotService.generate_chat_response(
             db=db,
             message_data=message_in,
-            user_id=dummy_user_id,
-            ai_response=dummy_ai_response,
-            resolved_intent="policy_query"
+            user_id=dummy_user_id
         )
-        data_payload = ChatbotMessageResponse.model_validate(new_message).model_dump()
+        
+        # Validates output and formats the standard JSON envelope
+        data_payload = ChatbotMessageResponse.model_validate(processed_message).model_dump()
         return success_response(data=data_payload, status_code=201)
+        
     except Exception as e:
-        logger.error(f"Router failed to log chat message: {str(e)}")
+        logger.error(f"Router failed to generate or log live chatbot response: {str(e)}")
         return error_response(message="Could not process chat message entry.", status_code=400)
 
 @router.get("/history/{session_id}")
