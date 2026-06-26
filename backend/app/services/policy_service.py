@@ -1,85 +1,68 @@
 import logging
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
-from app.models.policy_document import PolicyDocument
-from app.models.policy_chunk import PolicyChunk
-from app.schemas.policy import PolicyDocumentCreate
-from app.services.vector_service import VectorService  # <-- Integrated
-from uuid import UUID, uuid4
-from typing import Optional, List, Dict, Any
+from uuid import UUID
+from app.database import get_db
+from app.core.response import success_response, error_response
+from app.schemas.policy import (
+    PolicyDocumentCreate, 
+    PolicyDocumentResponse, 
+    RAGQueryRequest, 
+    PolicyChunkResponse
+)
+from app.services.policy_service import PolicyService
 
-logger = logging.getLogger("app.services.policy_service")
+logger = logging.getLogger("app.routers.policies")
+router = APIRouter(prefix="/policies", tags=["Policies"])
 
-class PolicyService:
-    @staticmethod
-    def create_policy(db: Session, policy_data: PolicyDocumentCreate, current_user_id: UUID) -> PolicyDocument:
-        logger.info(f"User {current_user_id} is attempting to create policy: '{policy_data.title}'")
-        try:
-            db_policy = PolicyDocument(
-                title=policy_data.title,
-                file_type=policy_data.file_type,
-                scope=policy_data.scope,
-                scope_ref_id=policy_data.scope_ref_id,
-                is_active=policy_data.is_active,
-                uploaded_by=current_user_id
-            )
-            db.add(db_policy)
-            db.commit()
-            db.refresh(db_policy)
-            logger.info(f"Successfully created policy with ID: {db_policy.policy_id}")
-            return db_policy
-        except Exception as e:
-            logger.error(f"Failed to create policy '{policy_data.title}': {str(e)}")
-            db.rollback()
-            raise e
+@router.post("/", status_code=status.HTTP_201_CREATED)
+def create_policy(policy_in: PolicyDocumentCreate, db: Session = Depends(get_db)):
+    # Explicitly using the static User ID placeholder provided in your original template
+    dummy_user_id = UUID("00000000-0000-0000-0000-000000000000")
+    logger.info(f"Received request to create policy document record: '{policy_in.title}'")
+    try:
+        new_policy = PolicyService.create_policy(db=db, policy_data=policy_in, current_user_id=dummy_user_id)
+        
+        # Upgraded to utilize current Pydantic version formatting standard matching your chatbot router
+        data_payload = PolicyDocumentResponse.model_validate(new_policy).model_dump()
+        return success_response(data=data_payload, status_code=201)
+    except Exception as e:
+        logger.error(f"Router failed to create policy document record: {str(e)}")
+        return error_response(message="Could not save policy document.", status_code=400)
 
-    @staticmethod
-    def get_policy(db: Session, policy_id: UUID) -> Optional[PolicyDocument]:
-        logger.info(f"Fetching policy metadata details for ID: {policy_id}")
-        return db.query(PolicyDocument).filter(PolicyDocument.policy_id == policy_id).first()
+@router.get("/{policy_id}")
+def get_policy(policy_id: UUID, db: Session = Depends(get_db)):
+    logger.info(f"Received request to fetch policy metadata details for ID: {policy_id}")
+    policy = PolicyService.get_policy(db=db, policy_id=policy_id)
+    if not policy:
+        logger.warning(f"Policy metadata document with ID {policy_id} not found")
+        return error_response(message="Policy document metadata not found.", status_code=404)
+    
+    data_payload = PolicyDocumentResponse.model_validate(policy).model_dump()
+    return success_response(data=data_payload)
 
-    @staticmethod
-    def get_all_policies(db: Session, skip: int = 0, limit: int = 100) -> list[PolicyDocument]:
-        logger.info(f"Fetching bulk policy list parameters: skip={skip}, limit={limit}")
-        return db.query(PolicyDocument).offset(skip).limit(limit).all()
+@router.get("/")
+def get_all_policies(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
+    logger.info(f"Received request to fetch bulk policy metadata list")
+    policies = PolicyService.get_all_policies(db=db, skip=skip, limit=limit)
+    data_payload = [PolicyDocumentResponse.model_validate(p).model_dump() for p in policies]
+    return success_response(data=data_payload)
 
-    @staticmethod
-    def chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> List[str]:
-        words = text.split()
-        chunks = []
-        for i in range(0, len(words), chunk_size - overlap):
-            chunk = " ".join(words[i:i + chunk_size])
-            chunks.append(chunk)
-            if i + chunk_size >= len(words):
-                break
-        return chunks
-
-    @staticmethod
-    def index_policy_text(db: Session, policy_id: UUID, raw_text: str) -> int:
-        """Chunks policy and writes Gemini vectors straight to Supabase."""
-        try:
-            text_chunks = PolicyService.chunk_text(raw_text)
-            for index, text_str in enumerate(text_chunks):
-                # Using Gemini embeddings instead of OpenAI
-                vector_embedding = VectorService.get_gemini_embedding(text_str)
-                
-                chunk_record = PolicyChunk(
-                    chunk_id=uuid4(),
-                    policy_id=policy_id,
-                    chunk_index=index,
-                    text_content=text_str,
-                    embedding=vector_embedding
-                )
-                db.add(chunk_record)
-            db.commit()
-            return len(text_chunks)
-        except Exception as e:
-            db.rollback()
-            logger.error(f"Failed indexing text for policy {policy_id}: {str(e)}")
-            raise e
-
-    @staticmethod
-    def retrieve_relevant_chunks(db: Session, category: str, supplier_id: UUID) -> List[Dict[str, Any]]:
-        """Queries database semantic context via the optimized Supabase HNSW search mechanism."""
-        query_text = f"Category: {category} Supplier: {supplier_id}"
-        # Delegates search natively to your HNSW vector index
-        return VectorService.search_policy_chunks(db, query_text=query_text, match_count=5)
+@router.post("/query")
+def query_policy_chunks(request_data: RAGQueryRequest, db: Session = Depends(get_db)):
+    logger.info(f"Received request for semantic RAG query on category: {request_data.category}")
+    try:
+        # This routes down to VectorService, which generates a Gemini text-embedding-004 
+        # vector and fires the custom 'match_policy_chunks' function inside Supabase
+        matched_chunks = PolicyService.retrieve_relevant_chunks(
+            db=db,
+            category=request_data.category,
+            supplier_id=request_data.supplier_id
+        )
+        
+        # Processes list dictionaries safely returned from your backend service
+        data_payload = [PolicyChunkResponse.model_validate(chunk).model_dump() for chunk in matched_chunks]
+        return success_response(data=data_payload)
+    except Exception as e:
+        logger.error(f"Router failed executing vector RAG query: {str(e)}")
+        return error_response(message="Could not execute semantic search query.", status_code=500)
