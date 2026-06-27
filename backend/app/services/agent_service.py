@@ -16,6 +16,8 @@ from app.models.replenishment_notification import (
 )
 from app.schemas.agent import AgentRunCreateRequest
 from app.integrations import rag_client
+from app.services import rationale_generator
+from app.services import policy_rules  # NEW — reads policy text, extracts safe-stock rules
 from app.database import SessionLocal
 
 logger = logging.getLogger("app.services.agent_service")
@@ -36,10 +38,40 @@ def resolve_effective_safe_stock(
     company_override_safe_stock: float | None,
     override_active: bool,
 ) -> float | None:
-    """Step 4: override value if active, else the system-calculated value."""
+    """
+    Step 4a: pick between the two existing DB values.
+    - If a company override is active, use that.
+    - Otherwise, use the system-calculated value (from Member 3's job).
+    """
     if override_active and company_override_safe_stock is not None:
         return company_override_safe_stock
     return system_safe_stock
+
+
+def apply_policy_minimum(
+    effective_safe_stock: float | None,
+    policy_minimum: float | None,
+) -> int | None:
+    """
+    Step 4b: NEW — apply any policy-derived minimum on top of the
+    override/system value from step 4a.
+
+    Company policy documents can say things like "never let electronics
+    safe stock fall below 50 units." If Member 5's RAG retrieval found a
+    relevant policy AND we successfully extracted a minimum number from
+    it (see policy_rules.py), the final effective safe stock should never
+    go below that minimum — even if the override/system value is lower.
+
+    If no policy minimum was found, this just returns the original value
+    unchanged, so nothing breaks when there's no relevant policy.
+
+    Always returns a whole number (or None) — effective_safe_stock feeds
+    directly into an Integer database column (ReplenishmentNotification),
+    so we round here rather than risk inserting a float like 80.0.
+    """
+    if policy_minimum is None or effective_safe_stock is None:
+        return round(effective_safe_stock) if effective_safe_stock is not None else None
+    return round(max(effective_safe_stock, policy_minimum))
 
 
 def calculate_projected_stock(
@@ -147,7 +179,7 @@ def _resolve_skus_for_scope(db: Session, request: AgentRunCreateRequest) -> list
 
 def _evaluate_sku(db: Session, sku: SKUMaster, run_id: uuid.UUID) -> dict:
     """
-    Runs the 8-step decision loop for a single SKU.
+    Runs the decision loop for a single SKU.
     Returns a small result dict so the caller can tally counts and errors.
 
     Possible outcomes:
@@ -174,25 +206,51 @@ def _evaluate_sku(db: Session, sku: SKUMaster, run_id: uuid.UUID) -> dict:
         return {"status": "error", "reason": "No demand trend data available"}
 
     # --- Step 3: RAG policy retrieval (Member 5's interface) ---
+    # Returns a list of dicts: {chunk_id, text, score, source_policy_id}
     # NOTE: Member 5's vector database is still being set up as of this
     # writing — failures here are expected and handled inside rag_client
-    # itself. This call will safely return [] until that's ready.
+    # itself. This call safely returns [] until that's ready.
     policy_chunks = rag_client.retrieve_policy_chunks(
         db=db,
         category=product.category,
         supplier_id=product.supplier_id,
     )
 
-    # --- Step 4: effective safe stock ---
-    effective_safe_stock = resolve_effective_safe_stock(
+    # --- Step 4a: pick override-or-system safe stock (existing logic) ---
+    base_safe_stock = resolve_effective_safe_stock(
         system_safe_stock=inventory.system_safe_stock,
         company_override_safe_stock=inventory.company_override_safe_stock,
         override_active=inventory.override_active,
     )
 
-    if effective_safe_stock is None:
+    if base_safe_stock is None:
         logger.warning(f"sku_id={sku.sku_id}: no safe stock value available, skipping")
         return {"status": "error", "reason": "No safe stock value available"}
+
+    # --- Step 4b: NEW — read the policy chunks, extract any minimum ---
+    # This is the part that actually needs an LLM: the policy text is
+    # free-form human writing (e.g. "never let electronics drop below
+    # 50 units"). We ask Gemini to read it and pull out a single number,
+    # if one applies. If nothing relevant is found, or the LLM call
+    # fails, this safely returns None and changes nothing.
+    policy_minimum = policy_rules.extract_safe_stock_minimum(
+        policy_chunks=policy_chunks,
+        category=product.category,
+    )
+
+    # The actual adjustment is a plain, deterministic comparison —
+    # the LLM only ever supplies a number; it never makes the final
+    # decision itself. This keeps the result reproducible.
+    effective_safe_stock = apply_policy_minimum(
+        effective_safe_stock=base_safe_stock,
+        policy_minimum=policy_minimum,
+    )
+
+    if policy_minimum is not None:
+        logger.info(
+            f"sku_id={sku.sku_id}: policy minimum {policy_minimum} applied "
+            f"(base was {base_safe_stock}, effective is now {effective_safe_stock})"
+        )
 
     # --- Lead time (needed for steps 5 and 7) ---
     supplier = db.query(Supplier).filter(Supplier.supplier_id == product.supplier_id).first()
@@ -212,10 +270,16 @@ def _evaluate_sku(db: Session, sku: SKUMaster, run_id: uuid.UUID) -> dict:
 
     # --- Step 6: risk classification ---
     if not is_stockout_risk(projected_stock, effective_safe_stock):
-        logger.info(f"sku_id={sku.sku_id}: HEALTHY (projected={projected_stock}, safe_stock={effective_safe_stock})")
+        logger.info(
+            f"sku_id={sku.sku_id}: HEALTHY "
+            f"(projected={projected_stock}, safe_stock={effective_safe_stock})"
+        )
         return {"status": "healthy"}
 
-    logger.info(f"sku_id={sku.sku_id}: STOCKOUT_RISK detected (projected={projected_stock}, safe_stock={effective_safe_stock})")
+    logger.info(
+        f"sku_id={sku.sku_id}: STOCKOUT_RISK detected "
+        f"(projected={projected_stock}, safe_stock={effective_safe_stock})"
+    )
 
     # --- Step 7: recommended quantity (only reached if STOCKOUT_RISK) ---
     recommended_qty = calculate_recommended_qty(
@@ -227,13 +291,19 @@ def _evaluate_sku(db: Session, sku: SKUMaster, run_id: uuid.UUID) -> dict:
     )
 
     # --- Step 8: write the notification ---
-    rationale_parts = [
-        f"Projected stock ({round(projected_stock)}) is at or below "
-        f"effective safe stock ({effective_safe_stock})."
-    ]
-    if policy_chunks:
-        # policy_chunks is a list of dicts: {chunk_id, text, score, source_policy_id}
-        rationale_parts.append(f"Considered {len(policy_chunks)} relevant policy chunk(s).")
+    # Rationale text is generated by an LLM (Gemini), using the same
+    # numbers we already calculated above plus the RAG policy context.
+    # If the LLM call fails, this falls back to a plain template
+    # internally — it never blocks the notification from being created.
+    rationale = rationale_generator.generate_rationale(
+        current_stock=inventory.current_stock,
+        avg_daily_demand=avg_daily_demand,
+        lead_time_days=lead_time_days,
+        effective_safe_stock=effective_safe_stock,
+        projected_stock=projected_stock,
+        recommended_qty=recommended_qty,
+        policy_chunks=policy_chunks,
+    )
 
     notification = ReplenishmentNotification(
         run_id=run_id,
@@ -242,7 +312,7 @@ def _evaluate_sku(db: Session, sku: SKUMaster, run_id: uuid.UUID) -> dict:
         current_stock=inventory.current_stock,
         effective_safe_stock=effective_safe_stock,
         agent_recommended_qty=recommended_qty,
-        agent_rationale=" ".join(rationale_parts),
+        agent_rationale=rationale,
         status=NotificationStatus.PENDING,
     )
     db.add(notification)
@@ -299,6 +369,7 @@ def execute_scan(run_id: uuid.UUID, request: AgentRunCreateRequest) -> None:
         run.notifications_created = notifications_created
         run.status = RunStatus.COMPLETED
         run.completed_at = datetime.now(timezone.utc)
+        run.errors = errors  # NEW — actually save the per-SKU failures
 
         db.commit()
 

@@ -28,11 +28,14 @@ from app.schemas.agent import (
 from app.models.agent_run import RunScope, TriggerType, RunStatus
 from app.services.agent_service import (
     resolve_effective_safe_stock,
+    apply_policy_minimum,
     calculate_projected_stock,
     is_stockout_risk,
     calculate_recommended_qty,
 )
 from app.integrations import rag_client
+from app.services import rationale_generator
+from app.services import policy_rules
 
 
 # ---------------------------------------------------------------------
@@ -90,6 +93,26 @@ class TestAgentRunResponses:
         )
         assert report.errors == []
 
+    def test_report_response_accepts_populated_errors_list(self):
+        from datetime import datetime, timezone
+
+        report = AgentRunReportResponse(
+            run_id=uuid.uuid4(),
+            scope=RunScope.ALL,
+            trigger_type=TriggerType.SCHEDULED,
+            status=RunStatus.COMPLETED,
+            products_scanned=97,
+            risks_detected=12,
+            notifications_created=12,
+            started_at=datetime.now(timezone.utc),
+            errors=[
+                AgentRunErrorEntry(sku_id=uuid.uuid4(), reason="No demand trend data available"),
+                AgentRunErrorEntry(sku_id=uuid.uuid4(), reason="RAG retrieval timed out"),
+            ],
+        )
+        assert len(report.errors) == 2
+        assert report.errors[0].reason == "No demand trend data available"
+
     def test_error_entries_are_independent_between_instances(self):
         # Guards against the classic Python mutable-default-argument bug.
         from datetime import datetime, timezone
@@ -113,6 +136,30 @@ class TestAgentRunResponses:
 
         assert len(report_a.errors) == 1
         assert len(report_b.errors) == 0
+
+    def test_builds_correctly_from_orm_style_dict_errors(self):
+        # Simulates what happens with from_attributes=True when reading
+        # a real AgentRun row: errors comes back as a JSON column full
+        # of plain dicts (sku_id as a string), not AgentRunErrorEntry
+        # objects. Pydantic should coerce this automatically.
+        class FakeAgentRunRow:
+            def __init__(self):
+                from datetime import datetime, timezone
+                self.run_id = uuid.uuid4()
+                self.scope = RunScope.ALL
+                self.trigger_type = TriggerType.SCHEDULED
+                self.status = RunStatus.COMPLETED
+                self.products_scanned = 5
+                self.risks_detected = 1
+                self.notifications_created = 1
+                self.started_at = datetime.now(timezone.utc)
+                self.completed_at = datetime.now(timezone.utc)
+                self.errors = [{"sku_id": str(uuid.uuid4()), "reason": "test failure"}]
+
+        result = AgentRunReportResponse.model_validate(FakeAgentRunRow())
+        assert len(result.errors) == 1
+        assert result.errors[0].reason == "test failure"
+        assert isinstance(result.errors[0].sku_id, uuid.UUID)
 
 
 # ---------------------------------------------------------------------
@@ -232,3 +279,176 @@ class TestRagClient:
                 supplier_id=uuid.uuid4(),
             )
         assert result == []
+
+
+# ---------------------------------------------------------------------
+# rationale_generator tests — mocking the LLM call itself, since we
+# don't want real tests to depend on a live Gemini API key or network.
+# ---------------------------------------------------------------------
+
+class TestRationaleGenerator:
+
+    def test_returns_llm_text_on_success(self):
+        fake_response = type("FakeResponse", (), {"content": "  Stock is low, reorder soon.  "})()
+
+        with patch.object(rationale_generator, "_get_llm") as mock_get_llm:
+            mock_chain = type("FakeChain", (), {"invoke": lambda self, _: fake_response})()
+            mock_llm = type("FakeLLM", (), {"__or__": lambda self, other: mock_chain})()
+            mock_get_llm.return_value = mock_llm
+
+            result = rationale_generator.generate_rationale(
+                current_stock=20,
+                avg_daily_demand=5,
+                lead_time_days=4,
+                effective_safe_stock=50,
+                projected_stock=0,
+                recommended_qty=85,
+                policy_chunks=[],
+            )
+
+        assert result == "Stock is low, reorder soon."
+
+    def test_falls_back_to_template_when_llm_call_fails(self):
+        with patch.object(
+            rationale_generator, "_get_llm", side_effect=Exception("API key missing")
+        ):
+            result = rationale_generator.generate_rationale(
+                current_stock=20,
+                avg_daily_demand=5,
+                lead_time_days=4,
+                effective_safe_stock=50,
+                projected_stock=0,
+                recommended_qty=85,
+                policy_chunks=[],
+            )
+
+        # Should fall back to the plain template, not raise, not return empty
+        assert "85" in result
+        assert "50" in result
+
+    def test_handles_empty_policy_chunks_gracefully(self):
+        with patch.object(
+            rationale_generator, "_get_llm", side_effect=Exception("simulated failure")
+        ):
+            result = rationale_generator.generate_rationale(
+                current_stock=10,
+                avg_daily_demand=2,
+                lead_time_days=3,
+                effective_safe_stock=20,
+                projected_stock=4,
+                recommended_qty=30,
+                policy_chunks=[],
+            )
+
+        assert isinstance(result, str)
+        assert len(result) > 0
+
+
+# ---------------------------------------------------------------------
+# apply_policy_minimum tests — the plain, deterministic comparison
+# that uses whatever number the LLM extracted (if any).
+# ---------------------------------------------------------------------
+
+class TestApplyPolicyMinimum:
+
+    def test_raises_base_value_when_policy_minimum_is_higher(self):
+        result = apply_policy_minimum(effective_safe_stock=40, policy_minimum=50)
+        assert result == 50
+
+    def test_keeps_base_value_when_policy_minimum_is_lower(self):
+        result = apply_policy_minimum(effective_safe_stock=60, policy_minimum=50)
+        assert result == 60
+
+    def test_returns_base_value_unchanged_when_no_policy_minimum(self):
+        result = apply_policy_minimum(effective_safe_stock=40, policy_minimum=None)
+        assert result == 40
+
+    def test_returns_none_if_base_value_is_none(self):
+        # Shouldn't happen in practice (we check for None earlier in
+        # the loop), but guard against it anyway.
+        result = apply_policy_minimum(effective_safe_stock=None, policy_minimum=50)
+        assert result is None
+
+    def test_always_returns_int_even_with_float_inputs(self):
+        # effective_safe_stock feeds into an Integer DB column
+        # (ReplenishmentNotification.effective_safe_stock), so this
+        # must never silently produce a float like 80.0.
+        result = apply_policy_minimum(effective_safe_stock=50, policy_minimum=80.0)
+        assert result == 80
+        assert isinstance(result, int)
+
+
+# ---------------------------------------------------------------------
+# policy_rules.extract_safe_stock_minimum tests — mocking the LLM,
+# since this depends on a real Gemini API key and we want fast,
+# reliable, offline tests.
+# ---------------------------------------------------------------------
+
+class TestExtractSafeStockMinimum:
+
+    def test_returns_none_when_no_chunks_given(self):
+        result = policy_rules.extract_safe_stock_minimum(
+            policy_chunks=[], category="ELECTRONICS"
+        )
+        assert result is None
+
+    def test_extracts_number_when_llm_finds_a_rule(self):
+        fake_response = type(
+            "FakeResponse", (), {"content": '{"minimum_safe_stock": 50}'}
+        )()
+
+        with patch.object(policy_rules, "_get_llm") as mock_get_llm:
+            mock_chain = type("FakeChain", (), {"invoke": lambda self, _: fake_response})()
+            mock_llm = type("FakeLLM", (), {"__or__": lambda self, other: mock_chain})()
+            mock_get_llm.return_value = mock_llm
+
+            result = policy_rules.extract_safe_stock_minimum(
+                policy_chunks=[{"text": "Never let electronics drop below 50 units."}],
+                category="ELECTRONICS",
+            )
+
+        assert result == 50.0
+
+    def test_returns_none_when_llm_finds_no_rule(self):
+        fake_response = type(
+            "FakeResponse", (), {"content": '{"minimum_safe_stock": null}'}
+        )()
+
+        with patch.object(policy_rules, "_get_llm") as mock_get_llm:
+            mock_chain = type("FakeChain", (), {"invoke": lambda self, _: fake_response})()
+            mock_llm = type("FakeLLM", (), {"__or__": lambda self, other: mock_chain})()
+            mock_get_llm.return_value = mock_llm
+
+            result = policy_rules.extract_safe_stock_minimum(
+                policy_chunks=[{"text": "Suppliers must ship within 5 business days."}],
+                category="ELECTRONICS",
+            )
+
+        assert result is None
+
+    def test_returns_none_when_llm_call_fails(self):
+        with patch.object(
+            policy_rules, "_get_llm", side_effect=Exception("API key missing")
+        ):
+            result = policy_rules.extract_safe_stock_minimum(
+                policy_chunks=[{"text": "Some policy text."}],
+                category="ELECTRONICS",
+            )
+        assert result is None
+
+    def test_returns_none_when_llm_response_is_malformed_json(self):
+        fake_response = type(
+            "FakeResponse", (), {"content": "this is not valid json at all"}
+        )()
+
+        with patch.object(policy_rules, "_get_llm") as mock_get_llm:
+            mock_chain = type("FakeChain", (), {"invoke": lambda self, _: fake_response})()
+            mock_llm = type("FakeLLM", (), {"__or__": lambda self, other: mock_chain})()
+            mock_get_llm.return_value = mock_llm
+
+            result = policy_rules.extract_safe_stock_minimum(
+                policy_chunks=[{"text": "Some policy text."}],
+                category="ELECTRONICS",
+            )
+
+        assert result is None
