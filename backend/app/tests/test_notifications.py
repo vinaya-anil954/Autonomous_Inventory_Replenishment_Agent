@@ -34,7 +34,7 @@ async def pending_notification(db_session: AsyncSession) -> ReplenishmentNotific
     """PENDING notification with no foreign-key dependencies (NULLable FK columns)."""
     notif = ReplenishmentNotification(
         notification_id=uuid.uuid4(),
-        run_id=None,
+        run_id=uuid.uuid4(),
         sku_id=uuid.uuid4(),
         supplier_id=uuid.uuid4(),
         current_stock=40,

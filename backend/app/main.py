@@ -51,7 +51,7 @@ app.include_router(agent.router, prefix="/api/v1")
 
 # Member 5 — Policies + Chatbot
 from app.routers import policies, chatbot
-app.include_router(policies.router, prefix="/api/v1")
+app.include_router(policies.router)
 app.include_router(chatbot.router, prefix="/api/v1")
 
 # Member 6 — Notifications + Orders

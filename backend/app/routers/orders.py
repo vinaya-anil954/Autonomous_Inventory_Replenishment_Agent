@@ -25,7 +25,7 @@ from app.services import order_service
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/v1/orders", tags=["Orders"])
+router = APIRouter(prefix="/orders", tags=["Orders"])
 
 _ALL_ROLES = ["EMPLOYEE", "ADMIN", "SUPER_ADMIN", "SUPPLIER"]
 _INTERNAL   = ["EMPLOYEE", "ADMIN", "SUPER_ADMIN"]
@@ -49,15 +49,15 @@ async def list_orders(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(require_roles(*_ALL_ROLES)),
 ):
-    logger.info("GET /orders | user=%s role=%s", current_user["user_id"], current_user["role"])
+    logger.info("GET /orders | user=%s role=%s", current_user.user_id, current_user.role)
 
     caller_supplier_id: Optional[uuid.UUID] = None
-    if current_user["role"] == "SUPPLIER":
-        caller_supplier_id = uuid.UUID(current_user["supplier_id"])
+    if current_user.role == "SUPPLIER":
+        caller_supplier_id = uuid.UUID(current_user.supplier_id)
 
     result = await order_service.list_orders(
         db,
-        current_user_role=current_user["role"],
+        current_user_role=current_user.role,
         supplier_id_filter=supplier_id,
         status_filter=status_filter,
         category_filter=category,
@@ -80,16 +80,16 @@ async def get_order(
     db: AsyncSession = Depends(get_db),
     current_user=Depends(require_roles(*_ALL_ROLES)),
 ):
-    logger.info("GET /orders/%s | user=%s", order_id, current_user["user_id"])
+    logger.info("GET /orders/%s | user=%s", order_id, current_user.user_id)
 
     caller_supplier_id: Optional[uuid.UUID] = None
-    if current_user["role"] == "SUPPLIER":
-        caller_supplier_id = uuid.UUID(current_user["supplier_id"])
+    if current_user.role == "SUPPLIER":
+        caller_supplier_id = uuid.UUID(current_user.supplier_id)
 
     result = await order_service.get_order_by_id(
         db,
         order_id=order_id,
-        current_user_role=current_user["role"],
+        current_user_role=current_user.role,
         caller_supplier_id=caller_supplier_id,
     )
     return success_response(result.model_dump())
@@ -111,13 +111,13 @@ async def acknowledge_order(
     current_user=Depends(require_roles(*_SUPPLIER)),
 ):
     logger.info(
-        "POST /orders/%s/acknowledge | supplier=%s", order_id, current_user["supplier_id"]
+        "POST /orders/%s/acknowledge | supplier=%s", order_id, current_user.supplier_id
     )
     result = await order_service.acknowledge_order(
         db,
         order_id=order_id,
         payload=body,
-        caller_supplier_id=uuid.UUID(current_user["supplier_id"]),
+        caller_supplier_id=uuid.UUID(current_user.supplier_id),
     )
     return success_response(result.model_dump())
 
@@ -139,19 +139,19 @@ async def update_order_status(
 ):
     logger.info(
         "PATCH /orders/%s/status target=%s | user=%s role=%s",
-        order_id, body.status, current_user["user_id"], current_user["role"],
+        order_id, body.status, current_user.user_id, current_user.role,
     )
 
     caller_supplier_id: Optional[uuid.UUID] = None
-    if current_user["role"] == "SUPPLIER":
-        caller_supplier_id = uuid.UUID(current_user["supplier_id"])
+    if current_user.role == "SUPPLIER":
+        caller_supplier_id = uuid.UUID(current_user.supplier_id)
 
     result = await order_service.update_order_status(
         db,
         order_id=order_id,
         payload=body,
-        current_user_id=uuid.UUID(current_user["user_id"]),
-        current_user_role=current_user["role"],
+        current_user_id=uuid.UUID(current_user.user_id),
+        current_user_role=current_user.role,
         caller_supplier_id=caller_supplier_id,
     )
     return success_response(result.model_dump())

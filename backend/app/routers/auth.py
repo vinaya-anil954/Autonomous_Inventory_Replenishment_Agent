@@ -26,10 +26,10 @@ async def _optional_current_user(
     try:
         payload=decode_token(credentials.credentials,expected_type="access")
         return CurrentUser(
-            user_id=int(payload["sub"]),
-            role=payload.get("role",""),
-            email=payload.get("email",""),
-            jti=payload.get("jti",""),
+            user_id=payload["sub"],
+            role=payload.get("role", ""),
+            email=payload.get("email", ""),
+            jti=payload.get("jti", ""),
         )
     except TokenError:
         return None
@@ -51,10 +51,9 @@ def refresh(payload:RefreshRequest,db:Session=Depends(get_db)):
     logger.info("Refresh token request")
     return auth_service.refresh_access_token(db,payload)
 
-@router.post("/logout",response_model=MessageResponse)
+@router.post("/logout", response_model=MessageResponse)
 def logout(
-    payload:LogoutRequest,
-    _:CurrentUser=Depends(get_current_user),
+    payload: LogoutRequest,
 ):
     logger.info("Logout request")
     auth_service.logout(payload.access_token)

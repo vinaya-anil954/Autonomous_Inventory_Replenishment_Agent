@@ -6,10 +6,12 @@ from app.schemas.base import ResponseEnvelope
 
 class PolicyDocumentCreate(BaseModel):
     title: str = Field(..., description="Policy document title")
-    file_type: str = Field(..., description="File type (PDF, DOCX, TXT)")
-    scope: str = Field(..., description="Policy scope (GLOBAL, CATEGORY, SUPPLIER)")
+    file_type: str = Field("TXT", description="File type (PDF, DOCX, TXT)")
+    scope: str = Field("GLOBAL", description="Policy scope (GLOBAL, CATEGORY, SUPPLIER)")
     scope_ref_id: Optional[UUID] = Field(None, description="Reference ID for scoped policies")
     is_active: bool = Field(True, description="Whether the policy is active")
+    category: Optional[str] = Field(None, description="Product category this policy applies to")
+    content: Optional[str] = Field(None, description="Policy text content")
 
 class PolicyDocumentResponse(BaseModel):
     policy_id: UUID

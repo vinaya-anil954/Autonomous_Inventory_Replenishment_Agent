@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status
-
+from uuid import UUID
 from app.models.supplier import Supplier
 from app.schemas.supplier import (
     SupplierCreate, SupplierUpdate,
@@ -13,9 +13,9 @@ from app.schemas.supplier import (
 logger = logging.getLogger(__name__)
 
 
-def get_supplier(db: Session, supplier_id: int) -> SupplierResponse:
+def get_supplier(db: Session, supplier_id: UUID) -> SupplierResponse:
     logger.debug("Fetching supplier id=%s", supplier_id)
-    supplier = db.query(Supplier).filter(Supplier.id == supplier_id).first()
+    supplier = db.query(Supplier).filter(Supplier.supplier_id == supplier_id).first()
     if not supplier:
         logger.warning("Supplier not found id=%s", supplier_id)
         raise HTTPException(
@@ -53,14 +53,14 @@ def create_supplier(db: Session, payload: SupplierCreate) -> SupplierResponse:
     db.add(supplier)
     db.commit()
     db.refresh(supplier)
-    logger.info("Created supplier id=%s name=%s", supplier.id, supplier.name)
+    logger.info("Created supplier id=%s name=%s", supplier.supplier_id, supplier.name)
     return SupplierResponse.model_validate(supplier)
 
 
-def update_supplier(db: Session, supplier_id: int,
+def update_supplier(db: Session, supplier_id: UUID,
                     payload: SupplierUpdate) -> SupplierResponse:
     logger.debug("Updating supplier id=%s payload=%s", supplier_id, payload.model_dump(exclude_unset=True))
-    supplier = db.query(Supplier).filter(Supplier.id == supplier_id).first()
+    supplier = db.query(Supplier).filter(Supplier.supplier_id == supplier_id).first()
     if not supplier:
         logger.warning("Supplier update failed; not found id=%s", supplier_id)
         raise HTTPException(
@@ -75,8 +75,8 @@ def update_supplier(db: Session, supplier_id: int,
     return SupplierResponse.model_validate(supplier)
 
 
-def delete_supplier(db: Session, supplier_id: int) -> None:
-    supplier = db.query(Supplier).filter(Supplier.id == supplier_id).first()
+def delete_supplier(db: Session, supplier_id: UUID) -> None:
+    supplier = db.query(Supplier).filter(Supplier.supplier_id == supplier_id).first()
     if not supplier:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

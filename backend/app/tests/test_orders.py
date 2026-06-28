@@ -32,6 +32,7 @@ async def placed_order(db_session: AsyncSession) -> ReplenishmentOrder:
     """An ORDER_PLACED order seeded directly — bypasses notification approval flow."""
     notif = ReplenishmentNotification(
         notification_id=uuid.uuid4(),
+        run_id=uuid.uuid4(),
         sku_id=uuid.uuid4(),
         supplier_id=uuid.uuid4(),
         current_stock=10,

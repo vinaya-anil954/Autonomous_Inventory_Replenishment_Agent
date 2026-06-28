@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
-
+from uuid import UUID
 from app.core.rbac import get_current_user, require_admin, require_manager, CurrentUser
 from app.database import get_db
 from app.schemas.supplier import (
@@ -30,7 +30,7 @@ def list_suppliers(
 
 @router.get("/{supplier_id}", response_model=SupplierResponse)
 def get_supplier(
-    supplier_id: int,
+    supplier_id: UUID,
     db: Session = Depends(get_db),
     _: CurrentUser = Depends(get_current_user),
 ):
@@ -50,7 +50,7 @@ def create_supplier(
 
 @router.patch("/{supplier_id}", response_model=SupplierResponse)
 def update_supplier(
-    supplier_id: int,
+    supplier_id: UUID,
     payload: SupplierUpdate,
     db: Session = Depends(get_db),
     _: CurrentUser = Depends(require_manager),
@@ -61,7 +61,7 @@ def update_supplier(
 
 @router.delete("/{supplier_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_supplier(
-    supplier_id: int,
+    supplier_id: UUID,
     db: Session = Depends(get_db),
     _: CurrentUser = Depends(require_admin),
 ):

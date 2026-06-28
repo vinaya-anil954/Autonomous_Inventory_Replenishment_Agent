@@ -1,8 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import DateTime, ForeignKey, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -12,7 +11,7 @@ class AuditLog(Base):
     __tablename__ = "audit_log"
 
     audit_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid,
         primary_key=True,
         default=uuid.uuid4
     )
@@ -23,12 +22,12 @@ class AuditLog(Base):
     )
 
     entity_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid,
         nullable=False
     )
 
     sku_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid,
         ForeignKey("sku_master.sku_id"),
         nullable=False
     )
@@ -49,7 +48,7 @@ class AuditLog(Base):
     )
 
     changed_by: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid,
         ForeignKey("user.user_id"),
         nullable=False
     )

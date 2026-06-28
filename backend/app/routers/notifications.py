@@ -28,7 +28,7 @@ from app.services import notification_service
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/v1/notifications", tags=["Notifications"])
+router = APIRouter(prefix="/notifications", tags=["Notifications"])
 
 _ALL_INTERNAL = ["EMPLOYEE", "ADMIN", "SUPER_ADMIN"]
 
@@ -47,12 +47,12 @@ async def list_notifications(
     current_user=Depends(require_roles(*_ALL_INTERNAL)),
 ):
     logger.info(
-        "GET /notifications | user=%s role=%s", current_user["user_id"], current_user["role"]
+        "GET /notifications | user=%s role=%s", current_user.user_id, current_user.role
     )
     result = await notification_service.list_notifications(
         db,
-        current_user_id=uuid.UUID(current_user["user_id"]),
-        current_user_role=current_user["role"],
+        current_user_id=uuid.UUID(current_user.user_id),
+        current_user_role=current_user.role,
         status_filter=status,
         category_filter=category,
         page=page,
@@ -77,13 +77,13 @@ async def approve_notification(
     current_user=Depends(require_roles(*_ALL_INTERNAL)),
 ):
     logger.info(
-        "PUT /notifications/%s/approve | user=%s", notification_id, current_user["user_id"]
+        "PUT /notifications/%s/approve | user=%s", notification_id, current_user.user_id
     )
     result = await notification_service.approve_notification(
         db,
         notification_id=notification_id,
         payload=body,
-        current_user_id=uuid.UUID(current_user["user_id"]),
+        current_user_id=uuid.UUID(current_user.user_id),
     )
     return success_response(result.model_dump())
 
@@ -104,13 +104,13 @@ async def reject_notification(
     current_user=Depends(require_roles(*_ALL_INTERNAL)),
 ):
     logger.info(
-        "POST /notifications/%s/reject | user=%s", notification_id, current_user["user_id"]
+        "POST /notifications/%s/reject | user=%s", notification_id, current_user.user_id
     )
     result = await notification_service.reject_notification(
         db,
         notification_id=notification_id,
         payload=body,
-        current_user_id=uuid.UUID(current_user["user_id"]),
+        current_user_id=uuid.UUID(current_user.user_id),
     )
     return success_response(result.model_dump())
 
@@ -132,13 +132,13 @@ async def edit_notification(
 ):
     logger.info(
         "PATCH /notifications/%s/edit | user=%s role=%s",
-        notification_id, current_user["user_id"], current_user["role"],
+        notification_id, current_user.user_id, current_user.role,
     )
     result = await notification_service.edit_notification(
         db,
         notification_id=notification_id,
         payload=body,
-        current_user_id=uuid.UUID(current_user["user_id"]),
-        current_user_role=current_user["role"],
+        current_user_id=uuid.UUID(current_user.user_id),
+        current_user_role=current_user.role,
     )
     return success_response(result.model_dump())

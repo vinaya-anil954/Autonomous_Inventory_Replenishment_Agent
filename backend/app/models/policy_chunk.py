@@ -7,7 +7,7 @@ class PolicyChunk(Base):
     __tablename__ = "policy_document_chunks"
 
     chunk_id = Column(UUID(as_uuid=True), primary_key=True, index=True)
-    policy_id = Column(UUID(as_uuid=True), ForeignKey("policy_documents.policy_id", ondelete="CASCADE"), nullable=False)
+    policy_id = Column(UUID(as_uuid=True), ForeignKey("policy_document.policy_id", ondelete="CASCADE"), nullable=False)
     chunk_index = Column(Integer, nullable=False)
     text_content = Column(String, nullable=False)
     embedding = Column(Vector(1536), nullable=False)
