@@ -10,17 +10,18 @@ reject_notification  POST /notifications/{id}/reject
 edit_notification    PATCH /notifications/{id}/edit
 """
 
-from __future__ import annotations
+from __future__ import annotations #permits forward references like using class name before it is defined later in the code
 
-import logging
+import logging #framework to track system events, warning states, execution histories
 import math
 import uuid
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import datetime, timezone, timedelta
+from typing import Optional  #allows datype be tobe None or a specific type
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, status #HTTPException -used to short-circuit a request and immediately send an HTTP error response
+#status - A utility module filled with semantic HTTP code aliases (e.g., status.HTTP_404_NOT_FOUND)
 from sqlalchemy import select, func, and_, or_
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession #allows asynchronous db communication
 from sqlalchemy.orm import joinedload
 
 from app.models.replenishment_notification import (
@@ -37,7 +38,7 @@ from app.schemas.notification import (
     RejectNotificationRequest,
 )
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger(__name__) #Instantiates a logger named after the current module path
 
 # Statuses where no further action is meaningful for EMPLOYEE
 _CLOSED_STATUSES = {
@@ -62,14 +63,14 @@ async def _get_or_404(
     notification_id: uuid.UUID,
 ) -> ReplenishmentNotification:
     result = await db.execute(
-        select(ReplenishmentNotification)
+        select(ReplenishmentNotification) #select query to fetch notif and associated sku deatils and supplier details on the go
         .options(
             joinedload(ReplenishmentNotification.sku),
             joinedload(ReplenishmentNotification.supplier),
         )
         .where(ReplenishmentNotification.notification_id == notification_id)
     )
-    notif = result.scalars().first()
+    notif = result.scalars().first() #extracts the database model object directly
     if not notif:
         logger.warning("Notification %s not found", notification_id)
         raise HTTPException(
@@ -211,7 +212,7 @@ async def list_notifications(
 
     # Category is two joins away (notification → sku → product).
     # Post-filter is fine for now; replace with explicit join if query is slow.
-    if category_filter:
+    if category_filter: 
         content = [n for n in content if n.category == category_filter.upper()]
         total = len(content)
 
@@ -231,8 +232,8 @@ async def list_notifications(
 
 async def approve_notification(
     db: AsyncSession,
-    *,
-    notification_id: uuid.UUID,
+    *, #* -  forces all args after this to be keyword args
+    notification_id: uuid.UUID, 
     payload: ApproveNotificationRequest,
     current_user_id: uuid.UUID,
 ) -> NotificationOut:
@@ -242,7 +243,8 @@ async def approve_notification(
     Creates ReplenishmentOrder with status ORDER_PLACED.
     """
     logger.info("approve_notification | id=%s user=%s", notification_id, current_user_id)
-
+    #Logs an informational message with all incoming parameters. This is crucial for tracking down bugs in production.
+    
     notif = await _get_or_404(db, notification_id)
 
     if notif.status != NotificationStatus.PENDING:
@@ -266,6 +268,10 @@ async def approve_notification(
 
     final_qty = notif.employee_adjusted_qty or notif.agent_recommended_qty
 
+    # Calculate expected delivery based on supplier lead time
+    lead_time = getattr(notif.supplier, "lead_time_days", 7)
+    delivery_date = _utcnow() + timedelta(days=lead_time)
+
     # Create the replenishment order
     order = ReplenishmentOrder(
         notification_id=notif.notification_id,
@@ -273,6 +279,8 @@ async def approve_notification(
         supplier_id=notif.supplier_id,
         ordered_qty=final_qty,
         status=OrderStatus.ORDER_PLACED,
+        requested_delivery_date=delivery_date,
+        expected_delivery_date=delivery_date,
         created_by=current_user_id,
     )
     db.add(order)
@@ -405,42 +413,3 @@ async def edit_notification(
     )
     return _to_out(notif) 
 
-'''
-from uuid import UUID
-from datetime import datetime, timezone
-from typing import Optional
-from sqlalchemy.orm import Session
-from fastapi import HTTPException
-
-from app.models.replenishment_notification import ReplenishmentNotification, NotificationStatus
-from app.models.replenishment_order import ReplenishmentOrder
-from app.models.audit_log import AuditLog
-from app.schemas.notification import (
-    NotificationApproveRequest,
-    NotificationRejectRequest,
-    NotificationEditRequest
-)
-
-#Statuses where no further edits are permitted
-CLOSED_NOTIFICATION_STATUSES = {
-    NotificationStatus.REJECTED,
-    NotificationStatus.CANCELLED,
-}
-
-def get_notifications(
-        db: Session,
-        current_user_id: UUID,
-        current_user_role: str,
-        status: Optional[str],
-        page: int,
-        size: int,
-) -> list[ReplenishmentNotification]:
-    """
-    Return paginated list of notifications.
-    All non-supplier roles see all notifications.
-    Supplier is blocked at the router before reaching here.
-    """
-
-    query = db.query(ReplenishmentNotification)
-
-'''

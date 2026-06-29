@@ -58,7 +58,7 @@ async def list_notifications(
         page=page,
         size=size,
     )
-    return success_response(result.model_dump())
+    return success_response(result.model_dump(mode='json'))
 
 
 # ---------------------------------------------------------------------------
@@ -85,7 +85,7 @@ async def approve_notification(
         payload=body,
         current_user_id=uuid.UUID(current_user.user_id),
     )
-    return success_response(result.model_dump())
+    return success_response(result.model_dump(mode='json'))
 
 
 # ---------------------------------------------------------------------------
@@ -112,7 +112,7 @@ async def reject_notification(
         payload=body,
         current_user_id=uuid.UUID(current_user.user_id),
     )
-    return success_response(result.model_dump())
+    return success_response(result.model_dump(mode='json'))
 
 
 # ---------------------------------------------------------------------------
@@ -141,4 +141,4 @@ async def edit_notification(
         current_user_id=uuid.UUID(current_user.user_id),
         current_user_role=current_user.role,
     )
-    return success_response(result.model_dump())
+    return success_response(result.model_dump(mode='json'))

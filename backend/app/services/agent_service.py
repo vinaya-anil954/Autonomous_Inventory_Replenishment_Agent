@@ -333,6 +333,11 @@ def execute_scan(run_id: uuid.UUID, request: AgentRunCreateRequest) -> None:
 
     Opens its own DB session since the request-scoped session from the
     router is already closed by the time this runs.
+
+    Commit strategy: each SKU is committed independently.  That way a
+    crash (or unexpected exception) on SKU N does not roll back the
+    notifications already written for SKUs 1..N-1.  The outer try/except
+    only catches errors in the run-record finalisation itself.
     """
     logger.info(f"Starting scan for run_id={run_id}, scope={request.scope}")
 
@@ -351,11 +356,34 @@ def execute_scan(run_id: uuid.UUID, request: AgentRunCreateRequest) -> None:
         errors: list[dict] = []
 
         for sku in skus:
-            result = _evaluate_sku(db, sku, run_id)
+            # ── Per-SKU isolation ──────────────────────────────────────────
+            # Each SKU is evaluated, committed, and counted independently.
+            # An unexpected exception on one SKU rolls back only that SKU's
+            # staged work and records the failure; the scan continues with
+            # the remaining SKUs.
+            try:
+                result = _evaluate_sku(db, sku, run_id)
 
+                # Flush + commit this SKU's notification (if any) right now.
+                # This persists the row even if a later SKU crashes the loop.
+                db.commit()
+
+            except Exception as sku_exc:
+                logger.exception(
+                    f"sku_id={sku.sku_id}: unexpected error during evaluation — "
+                    f"rolling back this SKU and continuing"
+                )
+                db.rollback()
+                errors.append({
+                    "sku_id": str(sku.sku_id),
+                    "reason": f"Unexpected error: {type(sku_exc).__name__}: {sku_exc}",
+                })
+                continue
+
+            # Count outcomes (result is a plain dict, no DB state to worry about)
             if result["status"] == "error":
                 errors.append({"sku_id": str(sku.sku_id), "reason": result["reason"]})
-                continue  # skip this SKU, keep scanning the rest
+                continue
 
             products_scanned += 1
 
@@ -363,25 +391,29 @@ def execute_scan(run_id: uuid.UUID, request: AgentRunCreateRequest) -> None:
                 risks_detected += 1
                 notifications_created += 1
 
-        # Update the run record with final counts
+        # ── Finalise the run record ────────────────────────────────────────
+        # All notifications are already committed above; this commit only
+        # writes the summary fields on the agent_run row.
         run.products_scanned = products_scanned
         run.risks_detected = risks_detected
         run.notifications_created = notifications_created
         run.status = RunStatus.COMPLETED
         run.completed_at = datetime.now(timezone.utc)
-        run.errors = errors  # NEW — actually save the per-SKU failures
+        run.errors = errors
 
         db.commit()
 
         logger.info(
             f"Scan complete for run_id={run_id}: "
-            f"scanned={products_scanned}, risks={risks_detected}, errors={len(errors)}"
+            f"scanned={products_scanned}, risks={risks_detected}, "
+            f"notifications={notifications_created}, errors={len(errors)}"
         )
 
     except Exception:
-        # If anything unexpected blows up the whole run, mark it FAILED
-        # rather than leaving it stuck on RUNNING forever.
-        logger.exception(f"Scan for run_id={run_id} failed unexpectedly")
+        # Only reached if something fails in the finalisation block above
+        # (e.g. the run-record update itself).  Individual SKU failures are
+        # caught and handled inside the loop above and never reach here.
+        logger.exception(f"Scan finalisation for run_id={run_id} failed unexpectedly")
         db.rollback()
         run = db.query(AgentRun).filter(AgentRun.run_id == run_id).first()
         if run is not None:
@@ -391,4 +423,4 @@ def execute_scan(run_id: uuid.UUID, request: AgentRunCreateRequest) -> None:
         raise
 
     finally:
-        db.close()
+        db.close()

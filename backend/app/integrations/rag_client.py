@@ -28,11 +28,16 @@ def retrieve_policy_chunks(
         f"Requesting policy chunks for category='{category}', supplier_id={supplier_id}"
     )
     try:
-        chunks = PolicyService.retrieve_relevant_chunks(
-            db=db,
-            category=category,
-            supplier_id=supplier_id,
-        )
+        # We use a savepoint (begin_nested) because Member 5's vector DB
+        # might not be fully seeded. If the query raises a DB error, the
+        # savepoint cleanly rolls back just this sub-transaction so the
+        # rest of the agent scan can continue without an aborted connection.
+        with db.begin_nested():
+            chunks = PolicyService.retrieve_relevant_chunks(
+                db=db,
+                category=category,
+                supplier_id=supplier_id,
+            )
         logger.info(f"Retrieved {len(chunks)} policy chunk(s) for supplier_id={supplier_id}")
         return chunks
     except Exception as exc:

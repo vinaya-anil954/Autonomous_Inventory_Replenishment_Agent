@@ -111,8 +111,8 @@ def _to_out(o: ReplenishmentOrder) -> OrderOut:
         supplier_name=supplier_name,
         ordered_qty=o.ordered_qty,
         status=o.status,         # coerce_status validator handles enum → str
-        requested_delivery_date=o.requested_delivery_date,
-        expected_delivery_date=o.expected_delivery_date,
+        requested_delivery_date=o.requested_delivery_date.date() if hasattr(o.requested_delivery_date, "date") else o.requested_delivery_date,
+        expected_delivery_date=o.expected_delivery_date.date() if hasattr(o.expected_delivery_date, "date") else o.expected_delivery_date,
         cancelled_by=o.cancelled_by,
         cancellation_reason=o.cancellation_reason,
         acknowledged_at=o.acknowledged_at,

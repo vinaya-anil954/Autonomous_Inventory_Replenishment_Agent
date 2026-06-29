@@ -53,6 +53,9 @@ async def list_orders(
 
     caller_supplier_id: Optional[uuid.UUID] = None
     if current_user.role == "SUPPLIER":
+        if not current_user.supplier_id:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=403, detail="Supplier account has no supplier_id configured.")
         caller_supplier_id = uuid.UUID(current_user.supplier_id)
 
     result = await order_service.list_orders(
@@ -67,7 +70,7 @@ async def list_orders(
         size=size,
         caller_supplier_id=caller_supplier_id,
     )
-    return success_response(result.model_dump())
+    return success_response(result.model_dump(mode='json'))
 
 
 # ---------------------------------------------------------------------------
@@ -84,6 +87,9 @@ async def get_order(
 
     caller_supplier_id: Optional[uuid.UUID] = None
     if current_user.role == "SUPPLIER":
+        if not current_user.supplier_id:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=403, detail="Supplier account has no supplier_id configured.")
         caller_supplier_id = uuid.UUID(current_user.supplier_id)
 
     result = await order_service.get_order_by_id(
@@ -92,7 +98,7 @@ async def get_order(
         current_user_role=current_user.role,
         caller_supplier_id=caller_supplier_id,
     )
-    return success_response(result.model_dump())
+    return success_response(result.model_dump(mode='json'))
 
 
 # ---------------------------------------------------------------------------
@@ -113,13 +119,16 @@ async def acknowledge_order(
     logger.info(
         "POST /orders/%s/acknowledge | supplier=%s", order_id, current_user.supplier_id
     )
+    if not current_user.supplier_id:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=403, detail="Supplier account has no supplier_id configured.")
     result = await order_service.acknowledge_order(
         db,
         order_id=order_id,
         payload=body,
         caller_supplier_id=uuid.UUID(current_user.supplier_id),
     )
-    return success_response(result.model_dump())
+    return success_response(result.model_dump(mode='json'))
 
 
 # ---------------------------------------------------------------------------
@@ -144,6 +153,9 @@ async def update_order_status(
 
     caller_supplier_id: Optional[uuid.UUID] = None
     if current_user.role == "SUPPLIER":
+        if not current_user.supplier_id:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=403, detail="Supplier account has no supplier_id configured.")
         caller_supplier_id = uuid.UUID(current_user.supplier_id)
 
     result = await order_service.update_order_status(
@@ -154,4 +166,4 @@ async def update_order_status(
         current_user_role=current_user.role,
         caller_supplier_id=caller_supplier_id,
     )
-    return success_response(result.model_dump())
+    return success_response(result.model_dump(mode='json'))

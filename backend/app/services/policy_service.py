@@ -175,26 +175,28 @@ class PolicyService:
             # pgvector cosine distance operator: <=>
             # 1 - distance = cosine similarity (higher = more similar)
             embedding_str = "[" + ",".join(str(v) for v in query_embedding) + "]"
-            rows = db.execute(
-                text("""
-                    SELECT
-                        pc.chunk_id,
-                        pc.text_content,
-                        pd.policy_id,
-                        1 - (pc.embedding <=> :qemb::vector) AS score
-                    FROM policy_document_chunks pc
-                    JOIN policy_document pd ON pc.policy_id = pd.policy_id
-                    WHERE pd.is_active = true
-                      AND (
-                          pd.scope = 'GLOBAL'
-                          OR (pd.scope = 'SUPPLIER'
-                              AND pd.scope_ref_id = :sid::uuid)
-                      )
-                    ORDER BY pc.embedding <=> :qemb::vector
-                    LIMIT 5
-                """),
-                {"qemb": embedding_str, "sid": str(supplier_id)},
-            ).fetchall()
+            
+            with db.begin_nested():
+                rows = db.execute(
+                    text("""
+                        SELECT
+                            pc.chunk_id,
+                            pc.text_content,
+                            pd.policy_id,
+                            1 - (pc.embedding <=> CAST(:qemb AS vector)) AS score
+                        FROM policy_document_chunks pc
+                        JOIN policy_document pd ON pc.policy_id = pd.policy_id
+                        WHERE pd.is_active = true
+                          AND (
+                              pd.scope = 'GLOBAL'
+                              OR (pd.scope = 'SUPPLIER'
+                                  AND pd.scope_ref_id = CAST(:sid AS uuid))
+                          )
+                        ORDER BY pc.embedding <=> CAST(:qemb AS vector)
+                        LIMIT 5
+                    """),
+                    {"qemb": embedding_str, "sid": str(supplier_id)},
+                ).fetchall()
 
             chunks = [
                 {
@@ -222,22 +224,23 @@ class PolicyService:
         Returns the newest active chunks (up to 5) without ranking.
         """
         try:
-            rows = db.execute(
-                text("""
-                    SELECT pc.chunk_id, pc.text_content, pd.policy_id
-                    FROM policy_document_chunks pc
-                    JOIN policy_document pd ON pc.policy_id = pd.policy_id
-                    WHERE pd.is_active = true
-                      AND (
-                          pd.scope = 'GLOBAL'
-                          OR (pd.scope = 'SUPPLIER'
-                              AND pd.scope_ref_id = :sid::uuid)
-                      )
-                    ORDER BY pc.chunk_index
-                    LIMIT 5
-                """),
-                {"sid": str(supplier_id)},
-            ).fetchall()
+            with db.begin_nested():
+                rows = db.execute(
+                    text("""
+                        SELECT pc.chunk_id, pc.text_content, pd.policy_id
+                        FROM policy_document_chunks pc
+                        JOIN policy_document pd ON pc.policy_id = pd.policy_id
+                        WHERE pd.is_active = true
+                          AND (
+                              pd.scope = 'GLOBAL'
+                              OR (pd.scope = 'SUPPLIER'
+                                  AND pd.scope_ref_id = :sid::uuid)
+                          )
+                        ORDER BY pc.chunk_index
+                        LIMIT 5
+                    """),
+                    {"sid": str(supplier_id)},
+                ).fetchall()
 
             return [
                 {

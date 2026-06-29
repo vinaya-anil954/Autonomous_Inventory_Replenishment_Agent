@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends
 from app.core.response import success_response
 from app.schemas.safe_stock import SafeStockResponse
 from app.core.logger import logger
+from app.core.rbac import get_current_user, CurrentUser
 from uuid import UUID
 
 router = APIRouter(
@@ -19,7 +20,8 @@ router = APIRouter(
 
 @router.get("/{sku_id}/safe-stock")
 def get_safe_stock(
-    sku_id: UUID
+    sku_id: UUID,
+    _: CurrentUser = Depends(get_current_user),
 ):
     """
     GET /inventory/{skuId}/safe-stock

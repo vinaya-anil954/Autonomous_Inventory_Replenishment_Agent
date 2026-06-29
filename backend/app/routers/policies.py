@@ -36,14 +36,23 @@ def create_policy(
         return error_response(message=f"Could not save policy document: {e}", status_code=400)
 
 @router.get("/")
-def get_all_policies(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
+def get_all_policies(
+    skip: int = 0,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    _: CurrentUser = Depends(get_current_user),
+):
     logger.info(f"Received request to fetch bulk policy metadata list")
     policies = PolicyService.get_all_policies(db=db, skip=skip, limit=limit)
     data_payload = [PolicyDocumentResponse.model_validate(p).model_dump(mode="json") for p in policies]
     return success_response(data=data_payload)
 
 @router.post("/query")
-def query_policy_chunks(request_data: RAGQueryRequest, db: Session = Depends(get_db)):
+def query_policy_chunks(
+    request_data: RAGQueryRequest,
+    db: Session = Depends(get_db),
+    _: CurrentUser = Depends(get_current_user),
+):
     logger.info(f"Received request for semantic RAG query on category: {request_data.category}")
     try:
         matched_chunks = PolicyService.retrieve_relevant_chunks(
@@ -58,7 +67,11 @@ def query_policy_chunks(request_data: RAGQueryRequest, db: Session = Depends(get
         return error_response(message="Could not execute semantic search query.", status_code=500)
 
 @router.get("/{policy_id}")
-def get_policy(policy_id: UUID, db: Session = Depends(get_db)):
+def get_policy(
+    policy_id: UUID,
+    db: Session = Depends(get_db),
+    _: CurrentUser = Depends(get_current_user),
+):
     logger.info(f"Received request to fetch policy metadata details for ID: {policy_id}")
     policy = PolicyService.get_policy(db=db, policy_id=policy_id)
     if not policy:

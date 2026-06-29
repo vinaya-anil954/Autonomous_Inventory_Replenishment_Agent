@@ -76,7 +76,8 @@ def refresh_access_token(db:Session,payload:RefreshRequest)->AccessTokenResponse
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=f"Invalid refresh token:{exc}",
         )from exc
-    user=db.query(User).filter(User.user_id==token_payload["sub"]).first()
+    import uuid as _uuid
+    user=db.query(User).filter(User.user_id==_uuid.UUID(token_payload["sub"])).first()
     if user is None or not user.is_active:
         logger.warning("Refresh token used for missing or inactive user_id=%s", token_payload["sub"])
         raise HTTPException(

@@ -16,7 +16,7 @@ class AgentRunCreateRequest(BaseModel):
 
 
 class AgentRunInitiatedResponse(BaseModel):
-    model_config = ConfigDict(populate_by_name=True, from_attributes=True)
+    model_config = ConfigDict(populate_by_name=True, from_attributes=True, by_alias=True)
 
     run_id: uuid.UUID = Field(alias="runId")
     scope: RunScope = Field(alias="scope")
@@ -33,7 +33,7 @@ class AgentRunErrorEntry(BaseModel):
 
 
 class AgentRunReportResponse(BaseModel):
-    model_config = ConfigDict(populate_by_name=True, from_attributes=True)
+    model_config = ConfigDict(populate_by_name=True, from_attributes=True, by_alias=True)
 
     run_id: uuid.UUID = Field(alias="runId")
     scope: RunScope = Field(alias="scope")
