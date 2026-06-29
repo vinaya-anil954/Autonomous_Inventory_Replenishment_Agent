@@ -11,9 +11,11 @@ load_dotenv()
 # Alembic Config object — gives access to alembic.ini values
 config = context.config
 
-# Override sqlalchemy.url with value from .env
-# This is why sqlalchemy.url is left blank in alembic.ini
+# Use DATABASE_URL (Supabase transaction pooler).
+# IMPORTANT: stop uvicorn before running alembic so the pooler
+# has free connection slots — the free tier has a limited pool.
 config.set_main_option("sqlalchemy.url", os.environ["DATABASE_URL"])
+
 
 # Set up Python logging from alembic.ini config
 if config.config_file_name is not None:

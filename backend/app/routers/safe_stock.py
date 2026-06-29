@@ -17,10 +17,7 @@ router = APIRouter(
 )
 
 
-@router.get(
-    "/{sku_id}/safe-stock",
-    response_model=SafeStockResponse
-)
+@router.get("/{sku_id}/safe-stock")
 def get_safe_stock(
     sku_id: UUID
 ):
@@ -33,7 +30,7 @@ def get_safe_stock(
     )
 
     data = {
-        "sku_id": sku_id,
+        "sku_id": str(sku_id),          # must be str — JSONResponse can't serialize UUID
         "avg_daily_demand": 15,
         "demand_std_dev": 2.5,
         "forecasted_qty_7d": 105,

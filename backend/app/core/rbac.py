@@ -46,15 +46,17 @@ _bearer=HTTPBearer(auto_error=True)
 class CurrentUser:
     def __init__(
         self,
-        user_id:str,
-        role:str,
-        email:str,
-        jti:str
-    )->None:
-        self.user_id=user_id
-        self.role=role
-        self.email=email
-        self.jti=jti
+        user_id: str,
+        role: str,
+        email: str,
+        jti: str,
+        supplier_id: str = None,
+    ) -> None:
+        self.user_id = user_id
+        self.role = role
+        self.email = email
+        self.jti = jti
+        self.supplier_id = supplier_id
 
         #Used for printing objects
     def __repr__(self)->str:
@@ -97,9 +99,10 @@ async def get_current_user(
 
     current_user = CurrentUser(
         user_id=payload["sub"],
-        role=payload.get("role",""),
-        email=payload.get("email",""),
-        jti=payload.get("jti",""),
+        role=payload.get("role", ""),
+        email=payload.get("email", ""),
+        jti=payload.get("jti", ""),
+        supplier_id=payload.get("supplier_id", None),
     )
     logger.info("Authenticated current user id=%s role=%s", current_user.user_id, current_user.role)
     return current_user

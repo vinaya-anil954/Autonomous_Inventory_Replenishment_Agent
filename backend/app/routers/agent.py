@@ -15,7 +15,7 @@ from app.services import agent_service
 
 logger = logging.getLogger("app.routers.agent")
 
-router = APIRouter()
+router = APIRouter(prefix="/agent", tags=["Agent"])
 
 
 # POST /agent/run
@@ -37,27 +37,35 @@ def trigger_agent_run(
         f"User {current_user.user_id} requested agent run, scope={request.scope}"
     )
 
-    # Step 1: create the agent_run row right away (status = RUNNING).
-    # This is fast — just an insert, so the caller isn't kept waiting.
-    new_run = agent_service.create_run_record(
-        db=db,
-        request=request,
-        triggered_by=uuid.UUID(current_user.user_id),
-    )
+    try:
+        # Step 1: create the agent_run row right away (status = RUNNING).
+        new_run = agent_service.create_run_record(
+            db=db,
+            request=request,
+            triggered_by=uuid.UUID(current_user.user_id),
+        )
 
-    # Step 2: schedule the real scan to run AFTER this response is sent.
-    # The caller does not wait for this to finish.
-    background_tasks.add_task(
-        agent_service.execute_scan,
-        run_id=new_run.run_id,
-        request=request,
-    )
+        # Step 2: schedule the real scan to run AFTER this response is sent.
+        background_tasks.add_task(
+            agent_service.execute_scan,
+            run_id=new_run.run_id,
+            request=request,
+        )
 
-    logger.info(f"Agent run {new_run.run_id} queued, scan will run in background")
+        logger.info(f"Agent run {new_run.run_id} queued, scan will run in background")
 
-    # Step 3: respond immediately with the run_id so the caller can
-    # poll GET /agent/run/{run_id} later to check progress.
-    return AgentRunInitiatedResponse.model_validate(new_run)
+        # Step 3: respond immediately with the run_id.
+        return AgentRunInitiatedResponse.model_validate(new_run)
+
+    except HTTPException:
+        raise
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Agent run failed: {type(exc).__name__}: {exc}",
+        )
 
 
 # GET /agent/run/{run_id}

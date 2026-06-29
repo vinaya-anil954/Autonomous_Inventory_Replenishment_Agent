@@ -11,6 +11,7 @@ import logging.config
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 
 # ── Logging setup ────────────────────────────────────────────────────────────
@@ -60,6 +61,7 @@ app.include_router(notifications.router, prefix="/api/v1")
 app.include_router(orders.router, prefix="/api/v1")
 
 # ── Global exception handlers ─────────────────────────────────────────────────
+
 # These make sure every error (not just your own raises) also returns
 # { flag/success, data, message } format instead of FastAPI's default shape.
 
@@ -90,3 +92,60 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 def health_check():
     logger.info("Health check called")
     return {"success": True, "data": {"status": "ok"}, "message": None}
+
+
+# ── OpenAPI / Swagger security scheme ────────────────────────────────────────
+# Renames FastAPI's auto-generated "HTTPBearer" security scheme to "BearerAuth"
+# so that the top-level Authorize button in Swagger UI works correctly.
+# Also excludes public endpoints (login, signup, etc.) from the requirement.
+_PUBLIC_PATHS = {
+    "/auth/login",
+    "/auth/signup",
+    "/auth/refresh",
+    "/auth/logout",
+    "/health",
+}
+
+def custom_openapi():
+    if app.openapi_schema:
+        return app.openapi_schema
+    schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        routes=app.routes,
+    )
+    components = schema.setdefault("components", {})
+    security_schemes = components.setdefault("securitySchemes", {})
+
+    # Remove FastAPI's auto-generated "HTTPBearer" and register ours as "BearerAuth"
+    security_schemes.pop("HTTPBearer", None)
+    security_schemes["BearerAuth"] = {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Paste the access_token from POST /auth/login (no 'Bearer ' prefix needed)",
+    }
+
+    # Update every operation: swap HTTPBearer → BearerAuth refs, skip public paths
+    for path, path_item in schema.get("paths", {}).items():
+        for operation in path_item.values():
+            if not isinstance(operation, dict):
+                continue
+            if path in _PUBLIC_PATHS:
+                # Public endpoints — explicitly no security so Swagger doesn't lock them
+                operation["security"] = []
+            elif "security" in operation:
+                # Replace any auto-generated HTTPBearer refs with BearerAuth
+                operation["security"] = [
+                    {"BearerAuth": []} if "HTTPBearer" in s else s
+                    for s in operation["security"]
+                ]
+            else:
+                # Endpoint has no security yet — add BearerAuth
+                operation["security"] = [{"BearerAuth": []}]
+
+    app.openapi_schema = schema
+    return app.openapi_schema
+
+app.openapi = custom_openapi
+

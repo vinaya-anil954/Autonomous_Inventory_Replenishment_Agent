@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.core.response import success_response
+from app.core.rbac import get_current_user, CurrentUser
 from app.schemas.inventory import StockAdjustRequest
 from app.services import inventory_service
 
@@ -34,17 +35,16 @@ router = APIRouter(
 # =============================================================================
 @router.get("/{sku_id}")
 def get_inventory(
-    sku_id: UUID,                         # taken from the URL path
+    sku_id: UUID,
     db: Session = Depends(get_db),
-    # TODO: add current_user = Depends(require_roles("EMPLOYEE","ADMIN","SUPER_ADMIN","SUPPLIER"))
+    current_user: CurrentUser = Depends(get_current_user),
 ):
     logger.info("GET /inventory/%s", sku_id)
 
     result = inventory_service.get_by_sku_id(
         db=db,
         sku_id=sku_id,
-        # TODO: pass current_user.role and current_user.supplier_id once auth is ready
-        current_user_role="EMPLOYEE",
+        current_user_role=current_user.role,
     )
     return success_response(data=result)
 
@@ -58,9 +58,9 @@ def get_inventory(
 @router.put("/{sku_id}/adjust")
 def adjust_stock(
     sku_id: UUID,
-    body: StockAdjustRequest,             # validated by schema — qty cannot be 0
+    body: StockAdjustRequest,
     db: Session = Depends(get_db),
-    # TODO: add current_user = Depends(require_roles("ADMIN", "SUPER_ADMIN"))
+    current_user: CurrentUser = Depends(get_current_user),
 ):
     logger.info("PUT /inventory/%s/adjust | qty=%d | reason=%s", sku_id, body.adjustment_qty, body.reason)
 
@@ -68,7 +68,6 @@ def adjust_stock(
         db=db,
         sku_id=sku_id,
         data=body,
-        current_user_id=UUID("00000000-0000-0000-0000-000000000001"),
-        # TODO: replace with current_user.user_id
+        current_user_id=UUID(current_user.user_id),
     )
     return success_response(data=result)

@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rbac import require_roles, get_current_user
 from app.core.response import success_response
-from app.database import get_db
+from app.database import get_async_db
 from app.schemas.notification import (
     ApproveNotificationRequest,
     RejectNotificationRequest,
@@ -43,7 +43,7 @@ async def list_notifications(
     category: Optional[str] = Query(None, description="Filter by product category."),
     page: int = Query(0, ge=0, description="Page number (0-indexed)."),
     size: int = Query(20, ge=1, le=100, description="Page size (max 100)."),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_async_db),
     current_user=Depends(require_roles(*_ALL_INTERNAL)),
 ):
     logger.info(
@@ -73,7 +73,7 @@ async def list_notifications(
 async def approve_notification(
     notification_id: uuid.UUID,
     body: ApproveNotificationRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_async_db),
     current_user=Depends(require_roles(*_ALL_INTERNAL)),
 ):
     logger.info(
@@ -100,7 +100,7 @@ async def approve_notification(
 async def reject_notification(
     notification_id: uuid.UUID,
     body: RejectNotificationRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_async_db),
     current_user=Depends(require_roles(*_ALL_INTERNAL)),
 ):
     logger.info(
@@ -127,7 +127,7 @@ async def reject_notification(
 async def edit_notification(
     notification_id: uuid.UUID,
     body: EditNotificationRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_async_db),
     current_user=Depends(require_roles(*_ALL_INTERNAL)),
 ):
     logger.info(

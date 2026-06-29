@@ -1,184 +1,280 @@
 # =============================================================================
-# services/inventory_service.py  —  Member 2
+# services/product_service.py  —  Member 2
 #
-# WHAT IS THIS FILE?
-# Logic for two endpoints:
-#   GET /api/v1/inventory/{skuId}         — fetch stock details for a product
-#   PUT /api/v1/inventory/{skuId}/adjust  — manually adjust stock level
-#
-# The skuId in the URL is the sku_master.sku_id (UUID).
+# Business logic for:
+#   GET  /api/v1/products/          — get_all  (paginated + filtered list)
+#   POST /api/v1/products/          — create   (product + sku_master + inventory)
+#   PUT  /api/v1/products/{sku_id}  — update   (mutable fields only)
 # =============================================================================
 
 import logging
-from datetime import datetime
-from uuid import UUID
+import math
 from typing import Optional
+from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.models.inventory import Inventory
-from app.models.sku_master import SKUMaster
 from app.models.product import Product
-from app.models.demand_trend import DemandTrend
-from app.models.audit_log import AuditLog
+from app.models.sku_master import SKUMaster
+from app.models.inventory import Inventory
 from app.models.supplier import Supplier
-from app.schemas.inventory import StockAdjustRequest
+from app.schemas.product import ProductCreate, ProductUpdate
 
 logger = logging.getLogger(__name__)
 
 
+# ---------------------------------------------------------------------------
+# Private helpers
+# ---------------------------------------------------------------------------
+
 def _get_effective_safe_stock(inventory: Inventory) -> Optional[int]:
-    """Returns whichever safe stock value is currently active."""
+    """Returns the currently active safe stock value."""
     if inventory.override_active and inventory.company_override_safe_stock is not None:
         return inventory.company_override_safe_stock
     return inventory.system_safe_stock
 
 
 def _compute_stock_status(current_stock: int, effective_safe_stock: Optional[int]) -> str:
-    """Returns HEALTHY or AT_RISK based on current vs safe stock."""
     if effective_safe_stock is None:
         return "HEALTHY"
     return "HEALTHY" if current_stock > effective_safe_stock else "AT_RISK"
 
 
-# =============================================================================
-# FUNCTION 1: get_by_sku_id
-# Handles: GET /api/v1/inventory/{skuId}
-# Returns full stock details for one product.
-# =============================================================================
-def get_by_sku_id(
-    db: Session,
-    sku_id: UUID,
-    current_user_role: str = "EMPLOYEE",
-    current_user_supplier_id: Optional[UUID] = None,
-):
-    logger.info("get_inventory called | sku_id=%s | role=%s", sku_id, current_user_role)
-
-    # Find the SKU
-    sku = db.query(SKUMaster).filter(SKUMaster.sku_id == sku_id).first()
-    if not sku:
-        logger.warning("SKU not found: %s", sku_id)
-        raise HTTPException(status_code=404, detail="Product not found. The provided productId does not exist.")
-
-    # Find the linked product
-    product = db.query(Product).filter(Product.product_id == sku.product_id).first()
-    if not product:
-        raise HTTPException(status_code=404, detail="Product not found.")
-
-    # SUPPLIER role: can only see their own products
-    if current_user_role == "SUPPLIER":
-        if current_user_supplier_id is None or product.supplier_id != current_user_supplier_id:
-            logger.warning("Supplier %s tried to access sku %s not belonging to them", current_user_supplier_id, sku_id)
-            raise HTTPException(status_code=403, detail="SUPPLIER accounts may only access products linked to their own account.")
-
-    # Find the inventory row (linked via sku_id)
-    inventory = db.query(Inventory).filter(Inventory.sku_id == sku_id).first()
-    if not inventory:
-        raise HTTPException(status_code=404, detail="Inventory record not found for this product.")
-
-    # Try to get demand trend data (may not exist yet if agent hasn't run)
-    demand = db.query(DemandTrend).filter(DemandTrend.sku_id == sku_id).first()
-
-    # Calculate effective safe stock and status
+def _build_product_dict(sku: SKUMaster, product: Product, inventory: Inventory, supplier: Optional[Supplier]) -> dict:
+    """Assembles the response dict from joined ORM objects."""
     effective_ss = _get_effective_safe_stock(inventory)
-    status = _compute_stock_status(inventory.current_stock, effective_ss)
-
-    logger.info(
-        "get_inventory success | sku_id=%s | current_stock=%d | status=%s",
-        sku_id, inventory.current_stock, status
-    )
-
     return {
         "sku_id": str(sku.sku_id),
+        "name": product.code,           # product.code stores the display name
+        "sku": sku.sku_code,
+        "category": product.category,
+        "supplier_id": str(product.supplier_id),
+        "supplier_name": supplier.name if supplier else None,
+        "unit_price": float(sku.unit_price),
+        "unit_of_measure": sku.unit_of_measure,
         "current_stock": inventory.current_stock,
         "effective_safe_stock": effective_ss,
-        "system_calculated_safe_stock": inventory.system_safe_stock,
-        "company_override_safe_stock": inventory.company_override_safe_stock,
-        "override_active": inventory.override_active,
-        "average_daily_demand": float(demand.avg_daily_demand) if demand and demand.avg_daily_demand else None,
-        "forecasted_demand_next_week": float(demand.forecasted_qty_7d) if demand and demand.forecasted_qty_7d else None,
-        "stock_status": status,
-        "last_updated_at": inventory.last_replenishment_date.isoformat() if inventory.last_replenishment_date else None,
+        "stock_status": _compute_stock_status(inventory.current_stock, effective_ss),
+        "is_active": product.is_active,
+        "created_at": product.created_at.isoformat() if product.created_at else None,
     }
 
 
 # =============================================================================
-# FUNCTION 2: adjust_stock
-# Handles: PUT /api/v1/inventory/{skuId}/adjust
-#
-# KEY RULES:
-#   - adjustment_qty cannot be zero (caught by schema)
-#   - resulting stock cannot go below zero
-#   - every adjustment must be written to the audit_log table
+# FUNCTION 1: get_all
+# Handles: GET /api/v1/products/
+# Returns paginated list with optional filters.
 # =============================================================================
-def adjust_stock(
+def get_all(
     db: Session,
-    sku_id: UUID,
-    data: StockAdjustRequest,
-    current_user_id: UUID,
+    *,
+    category: Optional[str] = None,
+    supplier_id: Optional[UUID] = None,
+    low_stock: Optional[bool] = None,
+    search: Optional[str] = None,
+    page: int = 0,
+    size: int = 20,
+    current_user_role: str = "EMPLOYEE",
 ):
     logger.info(
-        "adjust_stock called | sku_id=%s | qty=%d | reason=%s | by=%s",
-        sku_id, data.adjustment_qty, data.reason, data.adjusted_by
+        "get_all products | category=%s supplier=%s low_stock=%s search=%s page=%d size=%d",
+        category, supplier_id, low_stock, search, page, size,
     )
 
-    # Find the inventory row
-    inventory = db.query(Inventory).filter(Inventory.sku_id == sku_id).first()
-    if not inventory:
-        logger.warning("Inventory not found for sku_id=%s", sku_id)
-        raise HTTPException(status_code=404, detail="Product not found. The provided productId does not exist.")
+    # Build base join: sku_master → product → inventory
+    query = (
+        db.query(SKUMaster, Product, Inventory, Supplier)
+        .join(Product, SKUMaster.product_id == Product.product_id)
+        .join(Inventory, Inventory.sku_id == SKUMaster.sku_id)
+        .outerjoin(Supplier, Supplier.supplier_id == Product.supplier_id)
+        .filter(Product.is_active == True)
+    )
 
-    # Check: would this adjustment make stock go negative?
-    new_stock = inventory.current_stock + data.adjustment_qty
-    if new_stock < 0:
-        logger.warning(
-            "Adjustment rejected — would result in negative stock | sku_id=%s | current=%d | adj=%d",
-            sku_id, inventory.current_stock, data.adjustment_qty
-        )
-        raise HTTPException(
-            status_code=400,
-            detail="Stock cannot go below zero — this adjustment would result in negative stock."
+    # ── Filters ──────────────────────────────────────────────────────────────
+    if category:
+        query = query.filter(Product.category == category.upper())
+
+    if supplier_id:
+        query = query.filter(Product.supplier_id == supplier_id)
+
+    if search:
+        pattern = f"%{search}%"
+        query = query.filter(
+            Product.code.ilike(pattern) | SKUMaster.sku_code.ilike(pattern)
         )
 
-    previous_stock = inventory.current_stock
+    # Apply low_stock filter after effective safe stock is known (post-fetch)
+    # Get total count before pagination (without low_stock filter for accuracy)
+    total = query.count()
+
+    # Paginate
+    rows = query.offset(page * size).limit(size).all()
+
+    content = []
+    for sku, product, inventory, supplier in rows:
+        item = _build_product_dict(sku, product, inventory, supplier)
+
+        # post-filter: low_stock means current_stock <= effective_safe_stock
+        if low_stock is not None:
+            eff_ss = item["effective_safe_stock"]
+            is_low = (eff_ss is not None) and (item["current_stock"] <= eff_ss)
+            if low_stock != is_low:
+                continue
+
+        content.append(item)
+
+    total_pages = math.ceil(total / size) if size else 1
+    logger.info("get_all products → %d / %d records", len(content), total)
+
+    return {
+        "total_elements": total,
+        "total_pages": total_pages,
+        "page": page,
+        "size": size,
+        "content": content,
+    }
+
+
+# =============================================================================
+# FUNCTION 2: create
+# Handles: POST /api/v1/products/
+# Creates Product + SKUMaster + Inventory in one transaction.
+# =============================================================================
+def create(
+    db: Session,
+    *,
+    data: ProductCreate,
+    current_user_id: UUID,
+):
+    logger.info("create product | sku=%s category=%s", data.sku, data.category)
+
+    # Guard: SKU code must be unique
+    existing = db.query(SKUMaster).filter(SKUMaster.sku_code == data.sku).first()
+    if existing:
+        raise HTTPException(status_code=409, detail=f"SKU '{data.sku}' already exists.")
+
+    # Guard: supplier must exist
+    supplier = db.query(Supplier).filter(Supplier.supplier_id == data.supplier_id).first()
+    if not supplier:
+        raise HTTPException(status_code=404, detail="Supplier not found.")
 
     try:
-        # Apply the adjustment
-        inventory.current_stock = new_stock
-
-        # Write to audit_log — every stock change must be recorded
-        # This is the immutable record of what changed, when, and why
-        audit_entry = AuditLog(
-            entity_type="INVENTORY",               # what type of record changed
-            entity_id=inventory.inventory_id,      # which inventory row
-            sku_id=sku_id,                          # which SKU
-            field_changed="current_stock",          # which field changed
-            old_value=str(previous_stock),          # value before
-            new_value=str(new_stock),               # value after
-            changed_by=current_user_id,             # who made this change
-            changed_at=datetime.utcnow(),
+        # 1. Create product row  (product.code stores the human-readable name)
+        product = Product(
+            code=data.name,
+            category=data.category,
+            supplier_id=data.supplier_id,
+            managed_by=current_user_id,
         )
-        db.add(audit_entry)
+        db.add(product)
+        db.flush()   # get product.product_id without committing
+
+        # 2. Create sku_master row
+        sku = SKUMaster(
+            product_id=product.product_id,
+            sku_code=data.sku,
+            unit_price=data.unit_price,
+            unit_of_measure=data.unit_of_measure,
+        )
+        db.add(sku)
+        db.flush()   # get sku.sku_id
+
+        # 3. Create inventory row with initial stock
+        override_active = data.safe_stock_override is not None
+        inventory = Inventory(
+            sku_id=sku.sku_id,
+            current_stock=data.initial_stock,
+            system_safe_stock=None,
+            company_override_safe_stock=data.safe_stock_override,
+            override_active=override_active,
+            pending_order_qty=0,
+        )
+        db.add(inventory)
 
         db.commit()
+        db.refresh(product)
+        db.refresh(sku)
         db.refresh(inventory)
 
         logger.info(
-            "Stock adjusted successfully | sku_id=%s | %d → %d | by=%s",
-            sku_id, previous_stock, new_stock, data.adjusted_by
+            "Product created | sku_id=%s sku_code=%s stock=%d",
+            sku.sku_id, sku.sku_code, inventory.current_stock,
         )
 
-        return {
-            "sku_id": str(sku_id),
-            "previous_stock": previous_stock,
-            "adjustment": data.adjustment_qty,
-            "new_stock": new_stock,
-            "reason": data.reason,
-            "adjusted_at": datetime.utcnow().isoformat(),
-        }
+        return _build_product_dict(sku, product, inventory, supplier)
 
-    except Exception as e:
+    except HTTPException:
         db.rollback()
-        logger.error("Failed to adjust stock | sku_id=%s | error=%s", sku_id, str(e))
-        raise HTTPException(status_code=500, detail="An error occurred while adjusting stock.")
+        raise
+    except Exception as exc:
+        db.rollback()
+        logger.error("create product failed | sku=%s | error=%s", data.sku, exc)
+        raise HTTPException(status_code=500, detail=f"Could not create product: {exc}") from exc
+
+
+# =============================================================================
+# FUNCTION 3: update
+# Handles: PUT /api/v1/products/{sku_id}
+# Updates mutable fields on the product and sku_master rows.
+# sku_code is intentionally NOT updatable.
+# =============================================================================
+def update(
+    db: Session,
+    *,
+    sku_id: UUID,
+    data: ProductUpdate,
+    current_user_id: UUID,
+):
+    logger.info("update product | sku_id=%s", sku_id)
+
+    sku = db.query(SKUMaster).filter(SKUMaster.sku_id == sku_id).first()
+    if not sku:
+        raise HTTPException(status_code=404, detail="Product not found.")
+
+    product = db.query(Product).filter(Product.product_id == sku.product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product record inconsistency.")
+
+    inventory = db.query(Inventory).filter(Inventory.sku_id == sku_id).first()
+    if not inventory:
+        raise HTTPException(status_code=404, detail="Inventory record not found.")
+
+    # Guard: supplier must exist if changing it
+    supplier = db.query(Supplier).filter(Supplier.supplier_id == data.supplier_id).first()
+    if not supplier:
+        raise HTTPException(status_code=404, detail="Supplier not found.")
+
+    try:
+        # Update product fields
+        product.code = data.name
+        product.category = data.category
+        product.supplier_id = data.supplier_id
+
+        # Update sku_master fields
+        sku.unit_price = data.unit_price
+        sku.unit_of_measure = data.unit_of_measure
+
+        # Update safe stock override
+        if data.safe_stock_override is not None:
+            inventory.company_override_safe_stock = data.safe_stock_override
+            inventory.override_active = True
+        else:
+            inventory.company_override_safe_stock = None
+            inventory.override_active = False
+
+        db.commit()
+        db.refresh(product)
+        db.refresh(sku)
+        db.refresh(inventory)
+
+        logger.info("Product updated | sku_id=%s", sku_id)
+        return _build_product_dict(sku, product, inventory, supplier)
+
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        logger.error("update product failed | sku_id=%s | error=%s", sku_id, exc)
+        raise HTTPException(status_code=500, detail=f"Could not update product: {exc}") from exc

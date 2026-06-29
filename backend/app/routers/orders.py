@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rbac import require_roles
 from app.core.response import success_response
-from app.database import get_db
+from app.database import get_async_db
 from app.schemas.order import AcknowledgeOrderRequest, UpdateOrderStatusRequest
 from app.services import order_service
 
@@ -46,7 +46,7 @@ async def list_orders(
     to_date: Optional[datetime]      = Query(None),
     page: int  = Query(0, ge=0),
     size: int  = Query(20, ge=1, le=100),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_async_db),
     current_user=Depends(require_roles(*_ALL_ROLES)),
 ):
     logger.info("GET /orders | user=%s role=%s", current_user.user_id, current_user.role)
@@ -77,7 +77,7 @@ async def list_orders(
 @router.get("/{order_id}", summary="Get a single order by ID")
 async def get_order(
     order_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_async_db),
     current_user=Depends(require_roles(*_ALL_ROLES)),
 ):
     logger.info("GET /orders/%s | user=%s", order_id, current_user.user_id)
@@ -107,7 +107,7 @@ async def get_order(
 async def acknowledge_order(
     order_id: uuid.UUID,
     body: AcknowledgeOrderRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_async_db),
     current_user=Depends(require_roles(*_SUPPLIER)),
 ):
     logger.info(
@@ -134,7 +134,7 @@ async def acknowledge_order(
 async def update_order_status(
     order_id: uuid.UUID,
     body: UpdateOrderStatusRequest,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_async_db),
     current_user=Depends(require_roles("ADMIN", "SUPER_ADMIN", "SUPPLIER")),
 ):
     logger.info(

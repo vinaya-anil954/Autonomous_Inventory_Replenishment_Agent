@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db                        # DB session dependency
 from app.core.response import success_response         # standard envelope wrapper
+from app.core.rbac import get_current_user, CurrentUser
 from app.schemas.product import ProductCreate, ProductUpdate
 from app.services import product_service
 
@@ -80,17 +81,16 @@ def get_products(
 # =============================================================================
 @router.post("/", status_code=201)
 def create_product(
-    body: ProductCreate,                # FastAPI validates this automatically against the schema
+    body: ProductCreate,
     db: Session = Depends(get_db),
-    # TODO: add current_user = Depends(require_roles("ADMIN", "SUPER_ADMIN"))
+    current_user: CurrentUser = Depends(get_current_user),
 ):
     logger.info("POST /products | sku=%s | category=%s", body.sku, body.category)
 
     result = product_service.create(
         db=db,
         data=body,
-        # TODO: replace with current_user.user_id once auth is ready
-        current_user_id=UUID("00000000-0000-0000-0000-000000000001"),
+        current_user_id=UUID(current_user.user_id),
     )
     return success_response(data=result, status_code=201)
 
@@ -102,10 +102,10 @@ def create_product(
 # =============================================================================
 @router.put("/{sku_id}")
 def update_product(
-    sku_id: UUID,                        # taken from the URL path automatically
-    body: ProductUpdate,                 # request body — validated by schema
+    sku_id: UUID,
+    body: ProductUpdate,
     db: Session = Depends(get_db),
-    # TODO: add current_user = Depends(require_roles("ADMIN", "SUPER_ADMIN"))
+    current_user: CurrentUser = Depends(get_current_user),
 ):
     logger.info("PUT /products/%s", sku_id)
 
@@ -113,6 +113,6 @@ def update_product(
         db=db,
         sku_id=sku_id,
         data=body,
-        current_user_id=UUID("00000000-0000-0000-0000-000000000001"),
+        current_user_id=UUID(current_user.user_id),
     )
     return success_response(data=result)
