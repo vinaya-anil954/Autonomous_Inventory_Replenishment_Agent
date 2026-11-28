@@ -15,7 +15,7 @@ import logging
 from typing import Optional
 from uuid import UUID
 from datetime import datetime
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 logger = logging.getLogger(__name__)
 
@@ -31,10 +31,17 @@ logger = logging.getLogger(__name__)
 # adjustment_qty cannot be zero (per API spec).
 # -----------------------------------------------------------------------------
 class StockAdjustRequest(BaseModel):
-    adjustment_qty: int = Field(..., ne=0)
-    # ↑ ne=0 means "not equal to 0" — zero adjustments are rejected
+    adjustment_qty: int
+    # Zero adjustments are rejected by the validator below.
     reason: str = Field(..., min_length=1)          # why the adjustment is happening
     adjusted_by: str = Field(..., min_length=1)     # userId of who is doing this (string per API spec)
+
+    @field_validator("adjustment_qty")
+    @classmethod
+    def reject_zero_adjustment(cls, value: int) -> int:
+        if value == 0:
+            raise ValueError("adjustment_qty cannot be zero")
+        return value
 
 
 # -----------------------------------------------------------------------------

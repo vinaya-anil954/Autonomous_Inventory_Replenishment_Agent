@@ -202,7 +202,9 @@ def create(
             sku.sku_id, sku.sku_code, inventory.current_stock,
         )
 
-        return _build_product_dict(sku, product, inventory, supplier)
+        result = _build_product_dict(sku, product, inventory, supplier)
+        result["initial_stock"] = data.initial_stock
+        return result
 
     except HTTPException:
         db.rollback()

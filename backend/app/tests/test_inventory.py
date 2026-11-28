@@ -15,6 +15,12 @@
 # =============================================================================
 
 import uuid
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def authenticate_client(client, super_admin_token):
+    client.headers["Authorization"] = f"Bearer {super_admin_token}"
 
 
 # =============================================================================

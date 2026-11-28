@@ -25,6 +25,12 @@
 # =============================================================================
 
 import uuid
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def authenticate_client(client, super_admin_token):
+    client.headers["Authorization"] = f"Bearer {super_admin_token}"
 
 
 # =============================================================================
@@ -291,6 +297,7 @@ class TestGetProducts:
         response = client.get("/api/v1/products/?search=XYZNOTEXIST")
 
         assert response.status_code == 200
+        body = response.json()
         assert body["data"]["total_elements"] == 0
 
     def test_get_products_pagination(self, client, sample_product):

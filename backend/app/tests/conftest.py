@@ -201,8 +201,6 @@ def sample_supplier(db: Session):
         name="Test Supplier Co.",
         contact_email="supplier@test.com",
         phone="9999999999",
-        address="123 Test St",
-        primary_contact_name="John Test",
         lead_time_days=7,
     )
     db.add(supplier)
