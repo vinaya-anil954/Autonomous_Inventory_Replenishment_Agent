@@ -190,3 +190,62 @@ def super_admin_token() -> str:
 @pytest.fixture(scope="function")
 def supplier_token() -> str:
     return _make_token(UserRole.SUPPLIER)
+
+
+@pytest.fixture
+def sample_supplier(db: Session):
+    from app.models.supplier import Supplier
+
+    supplier = Supplier(
+        supplier_id=uuid.uuid4(),
+        name="Test Supplier Co.",
+        contact_email="supplier@test.com",
+        phone="9999999999",
+        address="123 Test St",
+        primary_contact_name="John Test",
+        lead_time_days=7,
+    )
+    db.add(supplier)
+    db.commit()
+    db.refresh(supplier)
+    return supplier
+
+
+@pytest.fixture
+def sample_product(db: Session, sample_supplier):
+    from app.models.inventory import Inventory
+    from app.models.product import Product
+    from app.models.sku_master import SKUMaster
+
+    product = Product(
+        product_id=uuid.uuid4(),
+        code="Basmati Rice 5kg",
+        category="GROCERY",
+        supplier_id=sample_supplier.supplier_id,
+        is_active=True,
+    )
+    db.add(product)
+    db.flush()
+
+    sku = SKUMaster(
+        sku_id=uuid.uuid4(),
+        product_id=product.product_id,
+        sku_code="GRC-1001",
+        unit_price=12.50,
+        unit_of_measure="KG",
+    )
+    db.add(sku)
+    db.flush()
+
+    inventory = Inventory(
+        inventory_id=uuid.uuid4(),
+        sku_id=sku.sku_id,
+        current_stock=200,
+        system_safe_stock=50,
+        company_override_safe_stock=None,
+        override_active=False,
+        pending_order_qty=0,
+    )
+    db.add(inventory)
+    db.commit()
+    return {"product": product, "sku": sku, "inventory": inventory}
